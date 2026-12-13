@@ -135,6 +135,7 @@ Start/end: attrs `start`/`end` or child `<start match="â€¦"/>` / `<end match="â€
 | `region1X` | end RE capture X; `region10` = whole end |
 | `priority` | start vs outer `end` (see below) |
 | `content-priority` | if `low`, **all** nodes of the inner scheme act as `low` |
+| `close-nested` | `yes`: this block's `end` is a hard boundary (see below). `no` (default) |
 | `inner-region` | `yes`: wrap region is between start and end, not including them. `no` (default): wrap includes start and end |
 
 `end` may use `\yN` / `\Y{name}` to copy start captures.
@@ -152,6 +153,8 @@ Inserts `other:scheme` nodes here. No cyclic inherit. Each `virtual` replaces in
 ## Priority vs block end
 
 Inner match beats outer `end` unless the inner node is `priority="low"`. Then outer `end` wins. Nested block: `priority` applies to that block's **start** vs outer `end`; an inner **end** always beats an outer **end**.
+
+`close-nested="yes"` is the exception. That block's `end` is a hard boundary for its direct content and for every block still open inside it: a match closes those inner blocks at the match start (their own `end` regions are not emitted) and then closes this block normally. On the same column the outermost `close-nested` end wins, and it wins over an inner block's `end`. Direct content cannot consume the closing match, even when `content-priority` is omitted. `content-priority="low"` does not do this; it only lowers the direct content scheme. Default is `no`, which keeps the inner-`end`-wins rule. An unrecognized value is `no`.
 
 Low-priority regexp: `$` may match the parent block boundary (error highlighting).
 

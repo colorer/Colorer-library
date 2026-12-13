@@ -6,6 +6,7 @@
 #include "colorer/RegionHandler.h"
 #include "colorer/Scheme.h"
 #include "colorer/TextParser.h"
+#include "colorer/handlers/LineRegionsCompactSupport.h"
 #include "colorer/utils/FileSystems.h"
 #include "colorer/xml/XmlInputSource.h"
 
@@ -16,6 +17,7 @@ struct RegionHit
   int start = 0;
   int end = 0;
   UnicodeString name;
+  size_t line = 0;
 };
 
 struct SchemeEvent
@@ -33,9 +35,9 @@ class CollectHandler : public RegionHandler
   std::vector<RegionHit> hits;
   std::vector<SchemeEvent> schemes;
 
-  void addRegion(size_t /*lno*/, UnicodeString* /*line*/, int sx, int ex, const Region* region) override
+  void addRegion(size_t lno, UnicodeString* /*line*/, int sx, int ex, const Region* region) override
   {
-    hits.push_back({sx, ex, region->getName()});
+    hits.push_back({sx, ex, region->getName(), lno});
   }
 
   void enterScheme(size_t lno, UnicodeString* /*line*/, int sx, int ex, const Region* /*region*/,
@@ -124,6 +126,35 @@ ParseResult parseLines(HrcLibrary& lib, const UnicodeString& type_name, std::vec
   parser.setRegionHandler(&handler);
   parser.parse(0, num, mode);
   return {std::move(handler.hits), std::move(handler.schemes)};
+}
+
+bool regionOnLine(const std::vector<RegionHit>& hits, size_t line, const UnicodeString& name)
+{
+  for (const auto& hit : hits) {
+    if (hit.line == line && hit.end > hit.start && hit.name.compare(name) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool leftScheme(const std::vector<SchemeEvent>& events, size_t line, const UnicodeString& name)
+{
+  for (const auto& event : events) {
+    if (!event.enter && event.line == line && event.scheme.compare(name) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+int schemeBalance(const std::vector<SchemeEvent>& events)
+{
+  int balance = 0;
+  for (const auto& event : events) {
+    balance += event.enter ? 1 : -1;
+  }
+  return balance;
 }
 
 }  // namespace
@@ -485,4 +516,268 @@ TEST_CASE("Long lines keep coloring past the maxBlockSize window", "[textparser]
     REQUIRE(hits[0].end == 1103);
     REQUIRE(hits[0].name.compare(UnicodeString("long_line:Keyword")) == 0);
   }
+}
+
+TEST_CASE("close-nested end closes blocks left open inside it", "[textparser]")
+{
+  auto hrc_path = fs::path(__FILE__).parent_path() / "data" / "type_closenested.hrc";
+  XmlInputSource input(UnicodeString(hrc_path.c_str()));
+  HrcLibrary lib;
+  lib.loadSource(&input);
+
+  const std::vector<UnicodeString> py_lines = {UnicodeString(u"```python"), UnicodeString(u"x = \"\"\""),
+                                               UnicodeString(u"```"), UnicodeString(u"# heading")};
+
+  SECTION("an unclosed python string stops at the closing fence")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_py"), py_lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(regionOnLine(result.hits, 1, UnicodeString("cn_py:Kw")));
+    REQUIRE(leftScheme(result.schemes, 2, UnicodeString("cn_py:pystr")));
+    REQUIRE(leftScheme(result.schemes, 2, UnicodeString("cn_py:py")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 2, UnicodeString("cn_py:Str")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 3, UnicodeString("cn_py:Str")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 3, UnicodeString("cn_py:Kw")));
+  }
+
+  SECTION("content-priority low alone still lets the nested string swallow the file")
+  {
+    const auto result =
+        parseLines(lib, UnicodeString("cn_open"), py_lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE_FALSE(leftScheme(result.schemes, 2, UnicodeString("cn_open:py")));
+    REQUIRE(regionOnLine(result.hits, 3, UnicodeString("cn_open:Str")));
+  }
+
+  SECTION("a javascript backtick and the fence tying at column 0")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_js"),
+                                   {UnicodeString(u"```js"), UnicodeString(u"`"), UnicodeString(u"```"),
+                                    UnicodeString(u"tail")},
+                                   TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(leftScheme(result.schemes, 2, UnicodeString("cn_js:jstr")));
+    REQUIRE(leftScheme(result.schemes, 2, UnicodeString("cn_js:js")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 3, UnicodeString("cn_js:Str")));
+  }
+
+  SECTION("direct content does not consume the closing fence")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_eat"),
+                                   {UnicodeString(u"```"), UnicodeString(u"code"), UnicodeString(u"```"),
+                                    UnicodeString(u"tail")},
+                                   TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(regionOnLine(result.hits, 1, UnicodeString("cn_eat:Kw")));
+    REQUIRE(leftScheme(result.schemes, 2, UnicodeString("cn_eat:eat")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 2, UnicodeString("cn_eat:Str")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 3, UnicodeString("cn_eat:Kw")));
+  }
+
+  SECTION("a mid-line barrier colors the prefix and not the suffix")
+  {
+    const auto hits = parseLine(lib, UnicodeString("cn_script"), UnicodeString(u"<script>foo </script>bar"));
+    REQUIRE(hits.size() == 1);
+    REQUIRE(hits[0].start == 8);
+    REQUIRE(hits[0].end == 11);
+    REQUIRE(hits[0].name.compare(UnicodeString("cn_script:Kw")) == 0);
+  }
+
+  SECTION("an inner end before the barrier still closes that block")
+  {
+    const auto hits = parseLine(lib, UnicodeString("cn_script"), UnicodeString(u"<script>\"ok\"</script>bar"));
+    bool saw_str = false;
+    for (const auto& hit : hits) {
+      if (hit.name.compare(UnicodeString("cn_script:Str")) == 0) {
+        saw_str = true;
+        REQUIRE(hit.start >= 9);
+        REQUIRE(hit.end <= 11);
+      }
+      REQUIRE(hit.name.compare(UnicodeString("cn_script:Kw")) != 0);
+    }
+    REQUIRE(saw_str);
+  }
+
+  SECTION("an escaped quote does not keep the barrier from closing the string")
+  {
+    const auto hits =
+        parseLine(lib, UnicodeString("cn_script"), UnicodeString(u"<script>\"a \\\" </script>bar"));
+    bool saw_str = false;
+    for (const auto& hit : hits) {
+      if (hit.name.compare(UnicodeString("cn_script:Str")) == 0) {
+        saw_str = true;
+        REQUIRE(hit.start < 14);
+      }
+      if (hit.name.compare(UnicodeString("cn_script:Kw")) == 0) {
+        REQUIRE(hit.start < 14);
+      }
+    }
+    REQUIRE(saw_str);
+  }
+
+  SECTION("the outer barrier closes an inner barrier and the block inside it")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_nest"), {UnicodeString(u"{[\"unclosed}X")},
+                                   TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(regionOnLine(result.hits, 0, UnicodeString("cn_nest:Str")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_nest:nstr")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_nest:ninner")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_nest:nmid")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 0, UnicodeString("cn_nest:Mid")));
+  }
+
+  SECTION("an inner barrier closes only itself")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_nest"), {UnicodeString(u"{[ok]X}")},
+                                   TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(regionOnLine(result.hits, 0, UnicodeString("cn_nest:Kw")));
+    REQUIRE(regionOnLine(result.hits, 0, UnicodeString("cn_nest:Mid")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_nest:ninner")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_nest:nmid")));
+  }
+
+  SECTION("two barriers starting at the same column let the outer one win")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_tie"), {UnicodeString(u"ABfooZtail")},
+                                   TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(regionOnLine(result.hits, 0, UnicodeString("cn_tie:Kw")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_tie:tinner")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_tie:tmid")));
+    for (const auto& hit : result.hits) {
+      if (hit.name.compare(UnicodeString("cn_tie:Kw")) == 0) {
+        REQUIRE(hit.end <= 6);
+      }
+    }
+  }
+}
+
+TEST_CASE("close-nested end keeps backtrace across cached lines", "[textparser]")
+{
+  auto hrc_path = fs::path(__FILE__).parent_path() / "data" / "type_closenested.hrc";
+  XmlInputSource input(UnicodeString(hrc_path.c_str()));
+  HrcLibrary lib;
+  lib.loadSource(&input);
+
+  const std::vector<UnicodeString> lines = {UnicodeString(u"````py"), UnicodeString(u"\"\"\""),
+                                            UnicodeString(u"```"), UnicodeString(u"````"),
+                                            UnicodeString(u"done")};
+
+  SECTION("a shorter fence does not close, and the matching fence does")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_y"), lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(regionOnLine(result.hits, 2, UnicodeString("cn_y:Str")));
+    REQUIRE(leftScheme(result.schemes, 3, UnicodeString("cn_y:ystr")));
+    REQUIRE(leftScheme(result.schemes, 3, UnicodeString("cn_y:ybody")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 3, UnicodeString("cn_y:Str")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 4, UnicodeString("cn_y:Str")));
+  }
+
+  SECTION("chunked cache updates resume inside the nested block")
+  {
+    auto* file_type = lib.getFileType(UnicodeString("cn_y"));
+    REQUIRE(file_type != nullptr);
+    InvalidatingLineSource source(lines);
+    CollectHandler handler;
+    TextParser parser;
+    parser.setFileType(file_type);
+    parser.setLineSource(&source);
+    parser.setRegionHandler(&handler);
+
+    int pos = 0;
+    const int n = static_cast<int>(lines.size());
+    while (pos < n) {
+      pos = parser.parse(pos, 1, TextParser::TextParseMode::TPM_CACHE_UPDATE) + 1;
+    }
+    REQUIRE(leftScheme(handler.schemes, 3, UnicodeString("cn_y:ybody")));
+    REQUIRE_FALSE(regionOnLine(handler.hits, 4, UnicodeString("cn_y:Str")));
+
+    handler.hits.clear();
+    parser.parse(2, 1, TextParser::TextParseMode::TPM_CACHE_READ);
+    REQUIRE(regionOnLine(handler.hits, 2, UnicodeString("cn_y:Str")));
+
+    handler.hits.clear();
+    handler.schemes.clear();
+    parser.parse(3, 1, TextParser::TextParseMode::TPM_CACHE_READ);
+    REQUIRE(leftScheme(handler.schemes, 3, UnicodeString("cn_y:ystr")));
+    REQUIRE(leftScheme(handler.schemes, 3, UnicodeString("cn_y:ybody")));
+    REQUIRE_FALSE(regionOnLine(handler.hits, 3, UnicodeString("cn_y:Str")));
+  }
+}
+
+TEST_CASE("tryParseLine notices a close-nested end appearing or disappearing", "[textparser]")
+{
+  auto hrc_path = fs::path(__FILE__).parent_path() / "data" / "type_closenested.hrc";
+  XmlInputSource input(UnicodeString(hrc_path.c_str()));
+  HrcLibrary lib;
+  lib.loadSource(&input);
+  auto* file_type = lib.getFileType(UnicodeString("cn_py"));
+  REQUIRE(file_type != nullptr);
+
+  InvalidatingLineSource source({UnicodeString(u"```python"), UnicodeString(u"\"\"\""), UnicodeString(u"text"),
+                                  UnicodeString(u"```"), UnicodeString(u"after")});
+  CollectHandler handler;
+  TextParser parser;
+  parser.setFileType(file_type);
+  parser.setLineSource(&source);
+  parser.setRegionHandler(&handler);
+  parser.parse(0, 5, TextParser::TextParseMode::TPM_CACHE_UPDATE);
+
+  SECTION("an edit inside the nested block keeps the stack")
+  {
+    REQUIRE(parser.tryParseLine(2));
+  }
+
+  SECTION("replacing the closing fence changes the stack")
+  {
+    InvalidatingLineSource opened({UnicodeString(u"```python"), UnicodeString(u"\"\"\""), UnicodeString(u"text"),
+                                    UnicodeString(u"nope"), UnicodeString(u"after")});
+    parser.setLineSource(&opened);
+    REQUIRE_FALSE(parser.tryParseLine(3));
+  }
+
+  SECTION("inserting the closing fence inside the nested block changes the stack")
+  {
+    InvalidatingLineSource closed({UnicodeString(u"```python"), UnicodeString(u"\"\"\""), UnicodeString(u"```"),
+                                    UnicodeString(u"```"), UnicodeString(u"after")});
+    parser.setLineSource(&closed);
+    REQUIRE_FALSE(parser.tryParseLine(2));
+  }
+}
+
+TEST_CASE("LineRegionsCompactSupport stays balanced when close-nested force-closes", "[textparser]")
+{
+  auto hrc_path = fs::path(__FILE__).parent_path() / "data" / "type_closenested.hrc";
+  XmlInputSource input(UnicodeString(hrc_path.c_str()));
+  HrcLibrary lib;
+  lib.loadSource(&input);
+  auto* file_type = lib.getFileType(UnicodeString("cn_py"));
+  REQUIRE(file_type != nullptr);
+
+  const std::vector<UnicodeString> lines = {UnicodeString(u"```python"), UnicodeString(u"x = \"\"\""),
+                                            UnicodeString(u"```"), UnicodeString(u"# heading")};
+  LineRegionsCompactSupport support;
+  support.resize(lines.size());
+  support.setFirstLine(0);
+  InvalidatingLineSource source(lines);
+  TextParser parser;
+  parser.setFileType(file_type);
+  parser.setLineSource(&source);
+  parser.setRegionHandler(&support);
+  parser.parse(0, static_cast<int>(lines.size()), TextParser::TextParseMode::TPM_CACHE_OFF);
+
+  auto nonempty = [](const LineRegion* head, const UnicodeString& name) {
+    for (const LineRegion* lr = head; lr != nullptr; lr = lr->next) {
+      if (lr->region != nullptr && lr->end > lr->start && lr->region->getName().compare(name) == 0) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  REQUIRE_FALSE(nonempty(support.getLineRegions(2), UnicodeString("cn_py:Str")));
+  REQUIRE_FALSE(nonempty(support.getLineRegions(3), UnicodeString("cn_py:Str")));
+  REQUIRE_FALSE(nonempty(support.getLineRegions(3), UnicodeString("cn_py:Kw")));
 }
