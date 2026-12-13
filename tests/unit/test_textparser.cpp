@@ -781,3 +781,113 @@ TEST_CASE("LineRegionsCompactSupport stays balanced when close-nested force-clos
   REQUIRE_FALSE(nonempty(support.getLineRegions(3), UnicodeString("cn_py:Str")));
   REQUIRE_FALSE(nonempty(support.getLineRegions(3), UnicodeString("cn_py:Kw")));
 }
+
+TEST_CASE("close-nested force-close emits a zero-width pair end", "[textparser]")
+{
+  auto hrc_path = fs::path(__FILE__).parent_path() / "data" / "type_closenested.hrc";
+  XmlInputSource input(UnicodeString(hrc_path.c_str()));
+  HrcLibrary lib;
+  lib.loadSource(&input);
+
+  const UnicodeString pair_end(u"def:PairEnd");
+  auto pairEndsOn = [&](const std::vector<RegionHit>& hits, size_t line) {
+    std::vector<RegionHit> found;
+    for (const auto& hit : hits) {
+      if (hit.line == line && hit.name.compare(pair_end) == 0) {
+        found.push_back(hit);
+      }
+    }
+    return found;
+  };
+
+  SECTION("an unclosed quote does not take the fence pair")
+  {
+    const std::vector<UnicodeString> lines = {UnicodeString(u"```python"),
+                                              UnicodeString(u"x = \"\"\"never closed"),
+                                              UnicodeString(u"```")};
+    const auto result = parseLines(lib, UnicodeString("cn_pair"), lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    const auto ends = pairEndsOn(result.hits, 2);
+    REQUIRE(ends.size() == 2);
+    REQUIRE(ends[0].start == 0);
+    REQUIRE(ends[0].end == 0);
+    REQUIRE(ends[1].end > ends[1].start);
+  }
+
+  SECTION("resuming inside the quote still closes that pair before the fence")
+  {
+    const std::vector<UnicodeString> lines = {UnicodeString(u"```python"),
+                                              UnicodeString(u"x = \"\"\"never closed"),
+                                              UnicodeString(u"```"), UnicodeString(u"# heading")};
+    auto* file_type = lib.getFileType(UnicodeString("cn_pair"));
+    REQUIRE(file_type != nullptr);
+    InvalidatingLineSource source(lines);
+    CollectHandler handler;
+    TextParser parser;
+    parser.setFileType(file_type);
+    parser.setLineSource(&source);
+    parser.setRegionHandler(&handler);
+    parser.parse(0, 2, TextParser::TextParseMode::TPM_CACHE_UPDATE);
+    handler.hits.clear();
+    parser.parse(2, 2, TextParser::TextParseMode::TPM_CACHE_UPDATE);
+    const auto ends = pairEndsOn(handler.hits, 2);
+    REQUIRE(ends.size() == 2);
+    REQUIRE(ends[0].start == 0);
+    REQUIRE(ends[0].end == 0);
+    REQUIRE(ends[1].end > ends[1].start);
+  }
+
+  SECTION("a closed quote keeps its own pair and the fence keeps its own")
+  {
+    const std::vector<UnicodeString> lines = {UnicodeString(u"```python"), UnicodeString(u"x = \"\"\"ok\"\"\""),
+                                              UnicodeString(u"```")};
+    const auto result = parseLines(lib, UnicodeString("cn_pair"), lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    const auto quote_ends = pairEndsOn(result.hits, 1);
+    REQUIRE(quote_ends.size() == 1);
+    REQUIRE(quote_ends[0].end - quote_ends[0].start == 3);
+    const auto fence_ends = pairEndsOn(result.hits, 2);
+    REQUIRE(fence_ends.size() == 1);
+    REQUIRE(fence_ends[0].end > fence_ends[0].start);
+  }
+
+  SECTION("an unclosed comment does not take the fence pair")
+  {
+    const std::vector<UnicodeString> lines = {UnicodeString(u"```c"), UnicodeString(u"int x; /* never closed"),
+                                              UnicodeString(u"```")};
+    const auto result = parseLines(lib, UnicodeString("cn_pair"), lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    const auto ends = pairEndsOn(result.hits, 2);
+    REQUIRE(ends.size() == 2);
+    REQUIRE(ends[0].start == 0);
+    REQUIRE(ends[0].end == 0);
+    REQUIRE(ends[1].end > ends[1].start);
+  }
+
+  SECTION("a mid-line quote does not take the enclosing pair")
+  {
+    const auto hits = parseLine(lib, UnicodeString("cn_pair_line"), UnicodeString(u"<s>\"abc</s>"));
+    std::vector<RegionHit> ends;
+    for (const auto& hit : hits) {
+      if (hit.name.compare(pair_end) == 0) {
+        ends.push_back(hit);
+      }
+    }
+    REQUIRE(ends.size() == 2);
+    REQUIRE(ends[0].start == ends[0].end);
+    REQUIRE(ends[0].start == 7);
+    REQUIRE(ends[1].start == 7);
+    REQUIRE(ends[1].end > ends[1].start);
+  }
+
+  SECTION("a template backtick on another group does not take the fence pair")
+  {
+    const std::vector<UnicodeString> lines = {UnicodeString(u"```javascript"),
+                                              UnicodeString(u"const s = `never closed"),
+                                              UnicodeString(u"```")};
+    const auto result =
+        parseLines(lib, UnicodeString("cn_pair_js"), lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    const auto ends = pairEndsOn(result.hits, 2);
+    REQUIRE(ends.size() == 2);
+    REQUIRE(ends[0].start == 0);
+    REQUIRE(ends[0].end == 0);
+    REQUIRE(ends[1].end > ends[1].start);
+  }
+}

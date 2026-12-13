@@ -340,6 +340,124 @@ TEST_CASE("loading another type does not disturb an existing editor", "[baseedit
   REQUIRE(factory.getHrcLibrary().getFileType(UnicodeString("try_line")) != nullptr);
 }
 
+TEST_CASE("close-nested force-close does not pair an open delimiter with the fence", "[baseeditor]")
+{
+  ParserFactory factory;
+  auto hrc_path = fs::path(__FILE__).parent_path() / "data" / "type_closenested.hrc";
+  UnicodeString location(hrc_path.c_str());
+  factory.loadHrcPath(&location);
+  auto* type = factory.getHrcLibrary().getFileType(UnicodeString("cn_pair"));
+  REQUIRE(type != nullptr);
+
+  const std::vector<UnicodeString> py_lines = {UnicodeString(u"```python"),
+                                               UnicodeString(u"x = \"\"\"never closed"),
+                                               UnicodeString(u"```"), UnicodeString(u"# heading")};
+  const std::vector<UnicodeString> c_lines = {UnicodeString(u"```c"), UnicodeString(u"int x; /* never closed"),
+                                              UnicodeString(u"```")};
+
+  auto check_open = [&](bool compact, const std::vector<UnicodeString>& lines, int delim_line, int delim_pos,
+                        int fence_line) {
+    MutableLines source(lines);
+    BaseEditor editor(&factory, &source);
+    editor.setRegionCompact(compact);
+    editor.setFileType(type);
+    editor.lineCountEvent(source.size());
+    editor.visibleTextEvent(0, source.size());
+    editor.validate(-1, true);
+
+    PairMatch* fence = editor.searchGlobalPair(0, 0);
+    REQUIRE(fence != nullptr);
+    REQUIRE(fence->end != nullptr);
+    REQUIRE(fence->eline == fence_line);
+    REQUIRE(fence->end->end > fence->end->start);
+
+    PairMatch* delim = editor.searchGlobalPair(delim_line, delim_pos);
+    REQUIRE(delim != nullptr);
+    REQUIRE(delim->end != nullptr);
+    REQUIRE(delim->end->start == delim->end->end);
+
+    PairMatch* close = editor.searchGlobalPair(fence_line, 0);
+    REQUIRE(close != nullptr);
+    REQUIRE(close->end != nullptr);
+    REQUIRE(close->eline == 0);
+    REQUIRE(close->end->end > close->end->start);
+
+    editor.releasePairMatch(fence);
+    editor.releasePairMatch(delim);
+    editor.releasePairMatch(close);
+  };
+
+  SECTION("python quotes")
+  {
+    check_open(false, py_lines, 1, 4, 2);
+  }
+  SECTION("python quotes with compact regions")
+  {
+    check_open(true, py_lines, 1, 4, 2);
+  }
+  SECTION("c comment with compact regions")
+  {
+    check_open(true, c_lines, 1, 7, 2);
+  }
+  SECTION("javascript template backtick with compact regions")
+  {
+    auto* js_type = factory.getHrcLibrary().getFileType(UnicodeString("cn_pair_js"));
+    REQUIRE(js_type != nullptr);
+    const std::vector<UnicodeString> js_lines = {UnicodeString(u"```javascript"),
+                                                 UnicodeString(u"const s = `never closed"),
+                                                 UnicodeString(u"```")};
+    MutableLines source(js_lines);
+    BaseEditor editor(&factory, &source);
+    editor.setRegionCompact(true);
+    editor.setFileType(js_type);
+    editor.lineCountEvent(source.size());
+    editor.visibleTextEvent(0, source.size());
+    editor.validate(-1, true);
+
+    PairMatch* tick = editor.searchGlobalPair(1, 10);
+    REQUIRE(tick != nullptr);
+    REQUIRE(tick->end != nullptr);
+    REQUIRE(tick->end->start == tick->end->end);
+
+    PairMatch* fence = editor.searchGlobalPair(0, 0);
+    REQUIRE(fence != nullptr);
+    REQUIRE(fence->end != nullptr);
+    REQUIRE(fence->eline == 2);
+    REQUIRE(fence->end->end > fence->end->start);
+
+    editor.releasePairMatch(tick);
+    editor.releasePairMatch(fence);
+  }
+
+  SECTION("a closed quote still pairs with its closer")
+  {
+    MutableLines source({UnicodeString(u"```python"), UnicodeString(u"x = \"\"\"ok\"\"\""),
+                         UnicodeString(u"```")});
+    BaseEditor editor(&factory, &source);
+    editor.setRegionCompact(true);
+    editor.setFileType(type);
+    editor.lineCountEvent(source.size());
+    editor.visibleTextEvent(0, source.size());
+    editor.validate(-1, true);
+
+    PairMatch* quote = editor.searchGlobalPair(1, 4);
+    REQUIRE(quote != nullptr);
+    REQUIRE(quote->end != nullptr);
+    REQUIRE(quote->eline == 1);
+    REQUIRE(quote->end->start == 9);
+    REQUIRE(quote->end->end == 12);
+
+    PairMatch* fence = editor.searchGlobalPair(0, 0);
+    REQUIRE(fence != nullptr);
+    REQUIRE(fence->end != nullptr);
+    REQUIRE(fence->eline == 2);
+    REQUIRE(fence->end->end > fence->end->start);
+
+    editor.releasePairMatch(quote);
+    editor.releasePairMatch(fence);
+  }
+}
+
 TEST_CASE("setFileType rejects a null type", "[baseeditor]")
 {
   ParserFactory factory;

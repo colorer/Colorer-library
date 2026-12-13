@@ -24,6 +24,18 @@
   <prototype name="cn_y" group="test" description="close-nested end uses start backtrace">
     <filename>/\.cny$/</filename>
   </prototype>
+  <prototype name="def" group="test" description="pair regions">
+    <filename>/\.defpair$/</filename>
+  </prototype>
+  <prototype name="cn_pair" group="test" description="close-nested keeps pairs nested">
+    <filename>/\.cnpair$/</filename>
+  </prototype>
+  <prototype name="cn_pair_line" group="test" description="mid-line close-nested keeps pairs nested">
+    <filename>/\.cnpairl$/</filename>
+  </prototype>
+  <prototype name="cn_pair_js" group="test" description="template backtick pair is not group 0">
+    <filename>/\.cnpairjs$/</filename>
+  </prototype>
 
   <type name="cn_py">
     <region name="Str"/>
@@ -155,6 +167,59 @@
     <scheme name="cn_y">
       <block start="/^(?{m}`{3,}).*$/" end="/^(?{m}\y{m})\s*$/" scheme="ybody" region="Code"
              close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="def">
+    <region name="Special"/>
+    <region name="PairStart" parent="Special"/>
+    <region name="PairEnd" parent="Special"/>
+  </type>
+
+  <type name="cn_pair">
+    <region name="Code"/>
+    <scheme name="inner">
+      <regexp match="/[^&quot;\n]+/"/>
+    </scheme>
+    <scheme name="body">
+      <block start="/&quot;&quot;&quot;/" end="/&quot;&quot;&quot;/" scheme="inner" inner-region="yes"
+             region00="def:PairStart" region10="def:PairEnd"/>
+      <block start="/\/\*/" end="/\*\//" scheme="inner"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+    <scheme name="cn_pair">
+      <block start="/^```\w*.*$/" end="/^```\s*$/" scheme="body" region="Code"
+             close-nested="yes" content-priority="low"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+  </type>
+
+  <type name="cn_pair_line">
+    <scheme name="empty"/>
+    <scheme name="str">
+      <block start="/&quot;/" end="/&quot;/" scheme="empty"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+    <scheme name="cn_pair_line">
+      <block start="/&lt;s&gt;/" end="/&lt;\/s&gt;/" scheme="str" close-nested="yes"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+  </type>
+
+  <type name="cn_pair_js">
+    <region name="Code"/>
+    <region name="Edge"/>
+    <region name="Tag"/>
+    <scheme name="empty"/>
+    <scheme name="body">
+      <block start="/(?:\b(\w+)\s*)?(`)/" end="/(`)/" scheme="empty"
+             region00="Edge" region01="Tag" region02="def:PairStart"
+             region10="Edge" region11="def:PairEnd"/>
+    </scheme>
+    <scheme name="cn_pair_js">
+      <block start="/^```\w*.*$/" end="/^```\s*$/" scheme="body" region="Code"
+             close-nested="yes" content-priority="low"
+             region00="def:PairStart" region10="def:PairEnd"/>
     </scheme>
   </type>
 </hrc>

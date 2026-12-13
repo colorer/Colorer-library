@@ -10,6 +10,32 @@
 // it, including blocks resumed from ParseCache.
 // See .agents/skills/colorer-hrc/core-parse.md and hrc-ref.md.
 
+namespace {
+
+bool regionHasAncestor(const Region* region, const UnicodeString& name)
+{
+  for (const Region* elem = region; elem != nullptr; elem = elem->getParent()) {
+    if (elem->getName().compare(name) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool isPairStartRegion(const Region* region)
+{
+  static const UnicodeString name(u"def:PairStart");
+  return regionHasAncestor(region, name);
+}
+
+bool isPairEndRegion(const Region* region)
+{
+  static const UnicodeString name(u"def:PairEnd");
+  return regionHasAncestor(region, name);
+}
+
+}  // namespace
+
 TextParser::Impl::Impl()
 {
   COLORER_LOG_DEEPTRACE("[TextParserImpl] constructor");
@@ -145,7 +171,7 @@ int TextParser::Impl::parse(int from, int num, TextParseMode mode)
       }
       else if (closingForced) {
         const int pos = forcedCloseMatch.s[0];
-        leaveScheme(current_parse_line, pos, pos, parent->clender->region);
+        forceLeave(parent->clender, parent->matchstart, pos);
         gx = pos;
         popTryLevel();
       }
@@ -240,6 +266,74 @@ void TextParser::Impl::leaveScheme(int /*lno*/, const SMatches* match,
 
   if (!schemeNode->innerRegion) {
     leaveScheme(current_parse_line, match->s[0], match->e[0], schemeNode->region);
+  }
+}
+
+void TextParser::Impl::forceLeave(const SchemeNodeBlock* node, const SMatches& startMatch, int pos)
+{
+  if (node->innerRegion) {
+    leaveScheme(current_parse_line, pos, pos, node->region);
+  }
+
+  // A PairStart and its PairEnd are usually the same group number. Some blocks
+  // put them on different groups (a template backtick is group 2, its end is group 1).
+  struct PairSlot
+  {
+    bool opened = false;
+    const Region* end = nullptr;
+  };
+  PairSlot slots[REGIONS_NUM + NAMED_REGIONS_NUM];
+  int count = 0;
+  for (int i = 0; i < REGIONS_NUM; i++) {
+    slots[count].opened = i < startMatch.cMatch && startMatch.s[i] >= 0 && isPairStartRegion(node->regions[i]);
+    slots[count].end = isPairEndRegion(node->regione[i]) ? node->regione[i] : nullptr;
+    count++;
+  }
+  for (int i = 0; i < NAMED_REGIONS_NUM; i++) {
+    slots[count].opened =
+        i < startMatch.cnMatch && startMatch.ns[i] >= 0 && isPairStartRegion(node->regionsn[i]);
+    slots[count].end = isPairEndRegion(node->regionen[i]) ? node->regionen[i] : nullptr;
+    count++;
+  }
+
+  const Region* lastEnd = nullptr;
+  auto emitEnd = [&](const Region* end) {
+    addRegion(current_parse_line, pos, pos, end);
+    lastEnd = end;
+  };
+  for (int i = 0; i < count; i++) {
+    if (slots[i].opened && slots[i].end != nullptr) {
+      emitEnd(slots[i].end);
+      slots[i].opened = false;
+      slots[i].end = nullptr;
+    }
+  }
+  int endCursor = 0;
+  for (int i = 0; i < count; i++) {
+    if (!slots[i].opened) {
+      continue;
+    }
+    while (endCursor < count && slots[endCursor].end == nullptr) {
+      endCursor++;
+    }
+    if (endCursor >= count) {
+      break;
+    }
+    emitEnd(slots[endCursor].end);
+    slots[endCursor].end = nullptr;
+    slots[i].opened = false;
+    endCursor++;
+  }
+  if (lastEnd != nullptr) {
+    for (int i = 0; i < count; i++) {
+      if (slots[i].opened) {
+        emitEnd(lastEnd);
+      }
+    }
+  }
+
+  if (!node->innerRegion) {
+    leaveScheme(current_parse_line, pos, pos, node->region);
   }
 }
 
@@ -521,11 +615,11 @@ int TextParser::Impl::searchBL(SchemeNodeBlock* node, int no, int lowLen, int hi
   }
 
   if (forcedIntermediate) {
-    // The inner end did not match. Drop its end regions; the enclosing
-    // close-nested block owns the closing token.
+    // The inner end did not match. Drop its visible end regions; the enclosing
+    // close-nested block owns the closing token. Pair ends are still closed.
     const int pos = forcedCloseMatch.s[0];
     if (current_parse_line < end_line4parse) {
-      leaveScheme(current_parse_line, pos, pos, node->region);
+      forceLeave(node, match, pos);
     }
     gx = pos;
   }

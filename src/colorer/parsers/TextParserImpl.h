@@ -113,6 +113,9 @@ class TextParser::Impl
   void leaveScheme(int lno, int sx, int ex, const Region* region);
   void enterScheme(int lno, const SMatches* match, const SchemeNodeBlock* schemeNode);
   void leaveScheme(int, const SMatches* match, const SchemeNodeBlock* schemeNode);
+  // Force-close: no visible end regions. Zero-width pair ends keep PairStart from
+  // matching the enclosing block's PairEnd.
+  void forceLeave(const SchemeNodeBlock* node, const SMatches& startMatch, int pos);
 
   void ensureLineLowercase();
   int searchKW(const SchemeNodeKeywords* node, int, int lowlen, int);
