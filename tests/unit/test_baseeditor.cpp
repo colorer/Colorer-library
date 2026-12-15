@@ -456,6 +456,82 @@ TEST_CASE("close-nested force-close does not pair an open delimiter with the fen
     editor.releasePairMatch(quote);
     editor.releasePairMatch(fence);
   }
+
+  SECTION("indented fence does not expose a synthetic pair end on leading whitespace")
+  {
+    auto* ind_type = factory.getHrcLibrary().getFileType(UnicodeString("cn_pair_indent"));
+    REQUIRE(ind_type != nullptr);
+    MutableLines source({UnicodeString(u"  ```python"), UnicodeString(u"  \"\"\"unclosed"),
+                         UnicodeString(u"  ```")});
+    BaseEditor editor(&factory, &source);
+    editor.setRegionCompact(true);
+    editor.setFileType(ind_type);
+    editor.lineCountEvent(source.size());
+    editor.visibleTextEvent(0, source.size());
+    editor.validate(-1, true);
+
+    REQUIRE(editor.searchGlobalPair(2, 0) == nullptr);
+
+    PairMatch* fence = editor.searchGlobalPair(0, 2);
+    REQUIRE(fence != nullptr);
+    REQUIRE(fence->end != nullptr);
+    REQUIRE(fence->eline == 2);
+    REQUIRE(fence->end->start == 2);
+    REQUIRE(fence->end->end == 5);
+
+    PairMatch* close = editor.searchGlobalPair(2, 2);
+    REQUIRE(close != nullptr);
+    REQUIRE(close->end != nullptr);
+    REQUIRE(close->eline == 0);
+    REQUIRE(close->end->start == 2);
+    REQUIRE(close->end->end == 5);
+
+    editor.releasePairMatch(fence);
+    editor.releasePairMatch(close);
+  }
+
+  SECTION("a barrier without pair regions does not expose a synthetic pair end")
+  {
+    auto* np_type = factory.getHrcLibrary().getFileType(UnicodeString("cn_pair_nopair"));
+    REQUIRE(np_type != nullptr);
+    MutableLines source({UnicodeString(u"<tag>\"unclosed</tag>")});
+    BaseEditor editor(&factory, &source);
+    editor.setRegionCompact(true);
+    editor.setFileType(np_type);
+    editor.lineCountEvent(source.size());
+    editor.visibleTextEvent(0, source.size());
+    editor.validate(-1, true);
+
+    REQUIRE(editor.searchGlobalPair(0, 14) == nullptr);
+  }
+
+  SECTION("multiple nested unclosed pairs still keep the fence paired with itself")
+  {
+    auto* multi_type = factory.getHrcLibrary().getFileType(UnicodeString("cn_pair_multi"));
+    REQUIRE(multi_type != nullptr);
+    MutableLines source({UnicodeString(u"```code"), UnicodeString(u"(\"unclosed"), UnicodeString(u"```")});
+    BaseEditor editor(&factory, &source);
+    editor.setRegionCompact(true);
+    editor.setFileType(multi_type);
+    editor.lineCountEvent(source.size());
+    editor.visibleTextEvent(0, source.size());
+    editor.validate(-1, true);
+
+    PairMatch* fence = editor.searchGlobalPair(0, 0);
+    REQUIRE(fence != nullptr);
+    REQUIRE(fence->end != nullptr);
+    REQUIRE(fence->eline == 2);
+    REQUIRE(fence->end->end > fence->end->start);
+
+    PairMatch* close = editor.searchGlobalPair(2, 0);
+    REQUIRE(close != nullptr);
+    REQUIRE(close->end != nullptr);
+    REQUIRE(close->eline == 0);
+    REQUIRE(close->end->end > close->end->start);
+
+    editor.releasePairMatch(fence);
+    editor.releasePairMatch(close);
+  }
 }
 
 TEST_CASE("setFileType rejects a null type", "[baseeditor]")

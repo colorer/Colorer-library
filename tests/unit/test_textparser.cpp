@@ -651,6 +651,34 @@ TEST_CASE("close-nested end closes blocks left open inside it", "[textparser]")
       }
     }
   }
+
+  SECTION("a $-anchored inner end does not treat a mid-line barrier as EOL")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_eol"), {UnicodeString(u"<script>#x 1</script>")},
+                                   TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_eol:pre")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_eol:body")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 0, UnicodeString("cn_eol:EndReg")));
+    bool saw_one = false;
+    for (const auto& hit : result.hits) {
+      if (hit.name.compare(UnicodeString("cn_eol:Tok")) == 0 && hit.start == 11 && hit.end == 12) {
+        saw_one = true;
+      }
+    }
+    REQUIRE(saw_one);
+  }
+
+  SECTION("an inner end overlapping a mid-line barrier loses to the barrier")
+  {
+    const auto result = parseLines(lib, UnicodeString("cn_eol"), {UnicodeString(u"<script>!ab</script>")},
+                                   TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_eol:pre")));
+    REQUIRE(leftScheme(result.schemes, 0, UnicodeString("cn_eol:body")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 0, UnicodeString("cn_eol:EndReg")));
+    REQUIRE(regionOnLine(result.hits, 0, UnicodeString("cn_eol:Tok")));
+  }
 }
 
 TEST_CASE("close-nested end keeps backtrace across cached lines", "[textparser]")
@@ -705,6 +733,49 @@ TEST_CASE("close-nested end keeps backtrace across cached lines", "[textparser]"
     REQUIRE(leftScheme(handler.schemes, 3, UnicodeString("cn_y:ybody")));
     REQUIRE_FALSE(regionOnLine(handler.hits, 3, UnicodeString("cn_y:Str")));
   }
+
+  SECTION("recursive close-nested blocks keep independent backtraces")
+  {
+    const std::vector<UnicodeString> rec_lines = {UnicodeString(u"````md"), UnicodeString(u"```py"),
+                                                  UnicodeString(u"\"\"\"open"), UnicodeString(u"````"),
+                                                  UnicodeString(u"after")};
+    const auto result =
+        parseLines(lib, UnicodeString("cn_rec"), rec_lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    REQUIRE(schemeBalance(result.schemes) == 0);
+    REQUIRE(leftScheme(result.schemes, 3, UnicodeString("cn_rec:rstr")));
+    int rbody_leaves = 0;
+    for (const auto& event : result.schemes) {
+      if (!event.enter && event.line == 3 && event.scheme.compare(UnicodeString("cn_rec:rbody")) == 0) {
+        rbody_leaves++;
+      }
+    }
+    REQUIRE(rbody_leaves == 2);
+    REQUIRE_FALSE(regionOnLine(result.hits, 3, UnicodeString("cn_rec:Str")));
+    REQUIRE_FALSE(regionOnLine(result.hits, 4, UnicodeString("cn_rec:Str")));
+
+    auto* rec_type = lib.getFileType(UnicodeString("cn_rec"));
+    REQUIRE(rec_type != nullptr);
+    InvalidatingLineSource source(rec_lines);
+    CollectHandler handler;
+    TextParser parser;
+    parser.setFileType(rec_type);
+    parser.setLineSource(&source);
+    parser.setRegionHandler(&handler);
+    for (int i = 0; i < static_cast<int>(rec_lines.size()); i++) {
+      parser.parse(i, 1, TextParser::TextParseMode::TPM_CACHE_UPDATE);
+    }
+    handler.hits.clear();
+    handler.schemes.clear();
+    parser.parse(3, 1, TextParser::TextParseMode::TPM_CACHE_READ);
+    REQUIRE(leftScheme(handler.schemes, 3, UnicodeString("cn_rec:rstr")));
+    int cached_rbody_leaves = 0;
+    for (const auto& event : handler.schemes) {
+      if (!event.enter && event.line == 3 && event.scheme.compare(UnicodeString("cn_rec:rbody")) == 0) {
+        cached_rbody_leaves++;
+      }
+    }
+    REQUIRE(cached_rbody_leaves == 2);
+  }
 }
 
 TEST_CASE("tryParseLine notices a close-nested end appearing or disappearing", "[textparser]")
@@ -744,6 +815,32 @@ TEST_CASE("tryParseLine notices a close-nested end appearing or disappearing", "
                                     UnicodeString(u"```"), UnicodeString(u"after")});
     parser.setLineSource(&closed);
     REQUIRE_FALSE(parser.tryParseLine(2));
+  }
+
+  SECTION("re-parsing the unchanged closing fence keeps the stack")
+  {
+    REQUIRE(parser.tryParseLine(3));
+  }
+
+  SECTION("mid-line close-nested edit notices stack changes")
+  {
+    auto* script_type = lib.getFileType(UnicodeString("cn_script"));
+    REQUIRE(script_type != nullptr);
+    InvalidatingLineSource initial(
+        {UnicodeString(u"<script>"), UnicodeString(u"\"abc</script>"), UnicodeString(u"after")});
+    CollectHandler script_handler;
+    TextParser script_parser;
+    script_parser.setFileType(script_type);
+    script_parser.setLineSource(&initial);
+    script_parser.setRegionHandler(&script_handler);
+    script_parser.parse(0, 3, TextParser::TextParseMode::TPM_CACHE_UPDATE);
+
+    REQUIRE(script_parser.tryParseLine(1));
+
+    InvalidatingLineSource edited(
+        {UnicodeString(u"<script>"), UnicodeString(u"\"abc"), UnicodeString(u"after")});
+    script_parser.setLineSource(&edited);
+    REQUIRE_FALSE(script_parser.tryParseLine(1));
   }
 }
 
@@ -884,6 +981,34 @@ TEST_CASE("close-nested force-close emits a zero-width pair end", "[textparser]"
                                               UnicodeString(u"```")};
     const auto result =
         parseLines(lib, UnicodeString("cn_pair_js"), lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    const auto ends = pairEndsOn(result.hits, 2);
+    REQUIRE(ends.size() == 2);
+    REQUIRE(ends[0].start == 0);
+    REQUIRE(ends[0].end == 0);
+    REQUIRE(ends[1].end > ends[1].start);
+  }
+
+  SECTION("multiple nested unclosed pairs all close before the fence")
+  {
+    const std::vector<UnicodeString> lines = {UnicodeString(u"```code"), UnicodeString(u"(\"unclosed"),
+                                              UnicodeString(u"```")};
+    const auto result =
+        parseLines(lib, UnicodeString("cn_pair_multi"), lines, TextParser::TextParseMode::TPM_CACHE_OFF);
+    const auto ends = pairEndsOn(result.hits, 2);
+    REQUIRE(ends.size() == 3);
+    REQUIRE(ends[0].start == 0);
+    REQUIRE(ends[0].end == 0);
+    REQUIRE(ends[1].start == 0);
+    REQUIRE(ends[1].end == 0);
+    REQUIRE(ends[2].end > ends[2].start);
+  }
+
+  SECTION("named pair regions close on force-close")
+  {
+    const std::vector<UnicodeString> lines = {UnicodeString(u"```code"), UnicodeString(u"<<unclosed"),
+                                              UnicodeString(u"```")};
+    const auto result =
+        parseLines(lib, UnicodeString("cn_pair_multi"), lines, TextParser::TextParseMode::TPM_CACHE_OFF);
     const auto ends = pairEndsOn(result.hits, 2);
     REQUIRE(ends.size() == 2);
     REQUIRE(ends[0].start == 0);

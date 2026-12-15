@@ -159,7 +159,7 @@ int TextParser::Impl::parse(int from, int num, TextParseMode mode)
     }
     if (parent != cache && current_parse_line < end_line4parse) {
       const bool closingForced = forcedCloseTargetIdx != kNoForcedClose;
-      const bool isTarget = closingForced && parent->clender != nullptr && parent->clender->closeNested &&
+      const bool isTarget = closingForced && parent->clender->closeNested &&
                             forcedCloseTargetIdx < activeBarriers.size() &&
                             activeBarriers[forcedCloseTargetIdx].cacheNode == parent;
       if (isTarget) {
@@ -184,8 +184,8 @@ int TextParser::Impl::parse(int from, int num, TextParseMode mode)
       gx = matchend.e[0];
     }
 
-    if (parent != cache && parent->clender != nullptr && parent->clender->closeNested &&
-        !activeBarriers.empty() && activeBarriers.back().cacheNode == parent)
+    if (parent != cache && parent->clender->closeNested && !activeBarriers.empty() &&
+        activeBarriers.back().cacheNode == parent)
     {
       activeBarriers.pop_back();
     }
@@ -595,8 +595,7 @@ int TextParser::Impl::searchBL(SchemeNodeBlock* node, int no, int lowLen, int hi
   }
   size_t myBarrierIdx = kNoForcedClose;
   if (node->closeNested) {
-    activeBarriers.push_back(ActiveBarrier{node, backLine, &match, current_parse_line, schemeStart,
-                                           updateCache ? OldCacheF : nullptr});
+    activeBarriers.push_back(ActiveBarrier{node, backLine, &match, current_parse_line, schemeStart, nullptr});
     myBarrierIdx = activeBarriers.size() - 1;
   }
   colorize(scheme_end, node->lowContentPriority, false, node->closeNested);
@@ -874,13 +873,13 @@ bool TextParser::Impl::colorize(CRegExp* root_end_re, bool lowContentPriority, b
       barrierPos = barrierMatch.s[0];
     }
 
-    const int endBound = barrierPos >= 0 && barrierPos < len ? barrierPos : len;
     int res = 0;
-    if (root_end_re && gx <= endBound && root_end_re->mayMatch(gx, endBound, schemeStart, str_chars)) {
-      res = root_end_re->parse(str, gx, endBound, &matchend, schemeStart, -1, &str_chars);
+    if (root_end_re && root_end_re->mayMatch(gx, len, schemeStart, str_chars)) {
+      res = root_end_re->parse(str, gx, len, &matchend, schemeStart, -1, &str_chars);
     }
-    // Equal start columns: the ancestor barrier wins over this block's end.
-    const bool barrierWins = barrierPos >= 0 && (!res || matchend.s[0] >= barrierPos);
+    // Equal start columns or an inner end extending past the barrier: the ancestor barrier wins.
+    const bool barrierWins =
+        barrierPos >= 0 && (!res || matchend.s[0] >= barrierPos || matchend.e[0] > barrierPos);
     const bool ownHard = res && ownCloseNested && !barrierWins;
     const bool hardEnd = barrierWins || ownHard;
 
@@ -896,7 +895,7 @@ bool TextParser::Impl::colorize(CRegExp* root_end_re, bool lowContentPriority, b
     BUG: <regexp match="/.{3}\M$/" region="def:Error" priority="low"/>
     $ at the end of current schema
     */
-    if (lowContentPriority && !barrierWins) {
+    if (lowContentPriority) {
       len = matchend.s[0];
     }
     // Keep content, including a normal-priority token, from running past a barrier
@@ -907,7 +906,7 @@ bool TextParser::Impl::colorize(CRegExp* root_end_re, bool lowContentPriority, b
     if (ownHard && matchend.s[0] < len) {
       len = matchend.s[0];
     }
-    if (hardEnd || barrierPos >= 0) {
+    if (ownHard || barrierPos >= 0) {
       parent_len = len;
     }
 
