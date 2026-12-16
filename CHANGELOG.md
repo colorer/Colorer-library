@@ -4,6 +4,10 @@
 
 - `<block close-nested="yes">` ([#54](https://github.com/colorer/Colorer-library/pull/54)). The block's `end` is a hard boundary for its content and for every block still open inside it. An unclosed string or comment in an embedded scheme no longer swallows the enclosing end (a Markdown fence, `<script>`, and similar). Default stays `no`: an inner `end` still wins over the outer one. `content-priority="low"` is unchanged and does not close nested blocks.
 
+### Fixed
+
+- Parse cache covers lines past 134217727. The root sentinel was `0x7FFFFFF` instead of `INT_MAX`, so `searchLine` treated a later line as outside the cache and `parse` dereferenced a null node after `startParsing`. A cache miss now returns before `startJob` / `startParsing`.
+
 ## [1.6.0] - 2026-08-22
 
 Parser and regexp performance, incremental single-line reparse, and CRegExp correctness. The largest performance work comes from far2l ([#42](https://github.com/colorer/Colorer-library/pull/42)).

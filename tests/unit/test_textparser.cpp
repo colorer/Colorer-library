@@ -67,6 +67,36 @@ class SingleLineSource : public LineSource
   UnicodeString line_;
 };
 
+class RepeatLineSource : public LineSource
+{
+ public:
+  explicit RepeatLineSource(UnicodeString line) : line_(std::move(line)) {}
+
+  UnicodeString* getLine(size_t /*lno*/) override { return &line_; }
+
+  void startJob(size_t /*lno*/) override { ++jobs; }
+
+  void endJob(size_t /*lno*/) override { --jobs; }
+
+  int jobs = 0;
+
+ private:
+  UnicodeString line_;
+};
+
+class JobHandler : public CollectHandler
+{
+ public:
+  void startParsing(size_t /*lno*/) override { ++depth; }
+
+  void endParsing(size_t /*lno*/) override { --depth; }
+
+  void clearLine(size_t lno, UnicodeString* /*line*/) override { cleared = lno; }
+
+  int depth = 0;
+  size_t cleared = static_cast<size_t>(-1);
+};
+
 class InvalidatingLineSource : public LineSource
 {
  public:
@@ -473,6 +503,43 @@ TEST_CASE("Chunked cache updates keep searchLine covering the right block", "[te
     REQUIRE_FALSE(handler.hits.empty());
     REQUIRE(handler.hits.front().name.compare(UnicodeString("try_line:Cmt")) == 0);
   }
+}
+
+TEST_CASE("Parse cache covers a line past the old 27-bit sentinel", "[textparser]")
+{
+  auto hrc_path = fs::path(__FILE__).parent_path() / "data" / "type_kwcase.hrc";
+  XmlInputSource input(UnicodeString(hrc_path.c_str()));
+  HrcLibrary lib;
+  lib.loadSource(&input);
+  auto* file_type = lib.getFileType(UnicodeString("kw_sensitive"));
+  REQUIRE(file_type != nullptr);
+
+  // Root eline used to be 0x7FFFFFF. The next line was reported as past the cache.
+  constexpr int kLine = 0x7FFFFFF + 1;
+  RepeatLineSource source(UnicodeString(u"If"));
+  JobHandler handler;
+  TextParser parser;
+  parser.setFileType(file_type);
+  parser.setLineSource(&source);
+  parser.setRegionHandler(&handler);
+
+  const int stop = parser.parse(kLine, 1, TextParser::TextParseMode::TPM_CACHE_UPDATE);
+  REQUIRE(stop == kLine);
+  REQUIRE(handler.cleared == static_cast<size_t>(kLine));
+  REQUIRE(handler.hits.size() == 1);
+  REQUIRE(handler.hits[0].line == static_cast<size_t>(kLine));
+  REQUIRE(handler.hits[0].name.compare(UnicodeString("kw_sensitive:Keyword")) == 0);
+  REQUIRE(handler.depth == 0);
+  REQUIRE(source.jobs == 0);
+
+  handler.hits.clear();
+  handler.cleared = static_cast<size_t>(-1);
+  const int again = parser.parse(kLine, 1, TextParser::TextParseMode::TPM_CACHE_READ);
+  REQUIRE(again == kLine);
+  REQUIRE(handler.cleared == static_cast<size_t>(kLine));
+  REQUIRE(handler.hits.size() == 1);
+  REQUIRE(handler.depth == 0);
+  REQUIRE(source.jobs == 0);
 }
 
 TEST_CASE("Long lines keep coloring past the maxBlockSize window", "[textparser]")

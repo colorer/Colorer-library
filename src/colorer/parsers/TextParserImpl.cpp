@@ -1,5 +1,7 @@
 #include "colorer/parsers/TextParserImpl.h"
 
+#include <limits>
+
 // Coloring loop: parse() → colorize() → searchMatch() per column gx.
 // One scheme is active. Parent end-RE (root_end_re) bounds the window;
 // content is keywords / regexp / block / inherit from searchNodes
@@ -95,9 +97,6 @@ int TextParser::Impl::parse(int from, int num, TextParseMode mode)
 
   vtlist.clear();
 
-  lineSource->startJob(from);
-  regionHandler->startParsing(from);
-
   /* Init cache */
   parent = cache;
   forward = nullptr;
@@ -105,25 +104,27 @@ int TextParser::Impl::parse(int from, int num, TextParseMode mode)
 
   if (mode == TextParseMode::TPM_CACHE_READ || mode == TextParseMode::TPM_CACHE_UPDATE) {
     parent = cache->searchLine(from, &forward);
-    if (parent != nullptr) {
-      COLORER_LOG_DEEPTRACE("[TPCache] searchLine() parent:%,%-%", *parent->scheme->getName(),
-                           parent->sline, parent->eline);
+    if (!parent) {
+      // searchLine found no covering node. Leave before startJob/startParsing
+      // so a failed lookup cannot skip the matching endJob/endParsing.
+      activeBarriers.clear();
+      forcedCloseTargetIdx = kNoForcedClose;
+      return from;
     }
+    COLORER_LOG_DEEPTRACE("[TPCache] searchLine() parent:%,%-%", *parent->scheme->getName(),
+                         parent->sline, parent->eline);
   }
+
+  lineSource->startJob(from);
+  regionHandler->startParsing(from);
+
   activeBarriers.clear();
   forcedCloseTargetIdx = kNoForcedClose;
-  if (parent != nullptr) {
-    loadOpenBarriers(parent);
-  }
+  loadOpenBarriers(parent);
   COLORER_LOG_DEEPTRACE("[TextParserImpl] parse: cache filled");
 
   do {
     if (!forward) {
-      if (!parent) {
-        activeBarriers.clear();
-        forcedCloseTargetIdx = kNoForcedClose;
-        return from;
-      }
       if (updateCache) {
         parent->dropChildren();
       }
@@ -205,7 +206,8 @@ void TextParser::Impl::initCache()
 {
   delete cache;
   cache = new ParseCache();
-  cache->eline = 0x7FFFFFF;
+  // 0x7FFFFFF (2^27-1) made searchLine treat every later line as past the root.
+  cache->eline = std::numeric_limits<int>::max();
 }
 
 void TextParser::Impl::breakParse()
@@ -565,7 +567,7 @@ int TextParser::Impl::searchBL(SchemeNodeBlock* node, int no, int lowLen, int hi
     }
     OldCacheF->parent = OldCacheP;
     OldCacheF->sline = current_parse_line + 1;
-    OldCacheF->eline = 0x7FFFFFFF;
+    OldCacheF->eline = std::numeric_limits<int>::max();
     OldCacheF->scheme = ssubst;
     OldCacheF->matchstart = match;
     OldCacheF->clender = node;
