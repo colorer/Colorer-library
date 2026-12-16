@@ -57,6 +57,8 @@ Per line:
 5. From `gx` to that bound, `searchMatch`. Hit advances `gx`. Miss → `gx++`.
 6. End-RE hit → return (leave the block). Else next line, or if `chunkLongLines` the next `maxBlockSize` window on the **same** line.
 
+`close-nested="yes"` pushes that block onto `activeBarriers` (outermost at index 0). Before the parent end-RE, `colorize` tries those ancestor ends on the full line. The earliest match wins; a tie keeps the outermost. That end clips `len`, and content uses `gx < end` so a normal-priority token cannot consume it. If it beats the current block's own end (`s[0]` equal or earlier), inner blocks are force-closed at `s[0]` with `leaveScheme` and no visible `end` regions. Each `def:PairStart` that block opened gets a zero-width `def:PairEnd` there, so the pair does not match the enclosing end. The start and end of that pair may use different group numbers. The target barrier then closes normally. `loadOpenBarriers` rebuilds the stack from `ParseCache` when a parse resumes inside a nested block. No barriers → one empty check, same loop as before.
+
 Default `chunkLongLines` is **false**: one window per line, rest skipped. That is the editor-safe behavior on minified/pathological lines. CLI/HTML coloring turns chunking on.
 
 `maxBlockSize` (default 1000) also caps how far a child start-RE may look (`hiLen`).
@@ -175,6 +177,7 @@ Pair search walks `LineRegion` lists looking for `def:PairStart` / `def:PairEnd`
 - **Match order** inside a scheme (and thus goldens in Colorer-schemes). Filters may only skip attempts that cannot succeed.
 - **`$` vs `eol`**, `~` vs `schemeStart`, `\m`/`\M` isolation per offset, `\y` needing the start-line copy.
 - **`priority="low"`** and virtual inherit (do not flatten those into `searchNodes`).
+- **`close-nested="yes"`**: that end force-closes nested blocks. Default `no` keeps an inner `end` ahead of the enclosing `end`.
 - **Recursive `loadFileType`** while the parent HRC `XMLNode` tree is live; no SAX for HRC (DTD `SYSTEM` entities). See [hrc-ref.md](hrc-ref.md#xml-load-this-library).
 - **Both string backends** (`COLORER_USE_ICU_STRINGS` on/off) for anything that touches `UnicodeString` / `parseBuf`.
 - **No process-global** mutable parse, XML-load, or zip cache. CRegExp stack is per-thread, not per-factory.

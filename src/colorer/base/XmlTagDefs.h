@@ -54,7 +54,7 @@ UNICODE_LITERAL(catHrdAttrDescription, u"description")
         <symb name="" region=""/>
       </keywords>
       <regexp match="" region="" priority=""/>
-      <block start="" end="" scheme="" priority="" content-priority="" inner-region="" region=""/>
+      <block start="" end="" scheme="" priority="" content-priority="" inner-region="" close-nested="" region=""/>
       <inherit scheme="">
         <virtual scheme="" subst-scheme=""/>
       </inherit>
@@ -123,6 +123,7 @@ UNICODE_LITERAL(hrcBlockAttrScheme, u"scheme")
 UNICODE_LITERAL(hrcBlockAttrPriority, u"priority")
 UNICODE_LITERAL(hrcBlockAttrContentPriority, u"content-priority")
 UNICODE_LITERAL(hrcBlockAttrInnerRegion, u"inner-region")
+UNICODE_LITERAL(hrcBlockAttrCloseNested, u"close-nested")
 UNICODE_LITERAL(hrcBlockAttrMatch, u"match")
 UNICODE_LITERAL(hrcTagInherit, u"inherit")
 UNICODE_LITERAL(hrcInheritAttrScheme, u"scheme")

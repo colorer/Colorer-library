@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <prototype name="cn_py" group="test" description="fence closes an open python string">
+    <filename>/\.cnpy$/</filename>
+  </prototype>
+  <prototype name="cn_open" group="test" description="content-priority low does not close nested blocks">
+    <filename>/\.cnopen$/</filename>
+  </prototype>
+  <prototype name="cn_js" group="test" description="fence wins a backtick tie at column 0">
+    <filename>/\.cnjs$/</filename>
+  </prototype>
+  <prototype name="cn_eat" group="test" description="close-nested clips direct content">
+    <filename>/\.cneat$/</filename>
+  </prototype>
+  <prototype name="cn_script" group="test" description="mid-line close-nested end">
+    <filename>/\.cnscript$/</filename>
+  </prototype>
+  <prototype name="cn_nest" group="test" description="nested close-nested barriers">
+    <filename>/\.cnnest$/</filename>
+  </prototype>
+  <prototype name="cn_tie" group="test" description="outer barrier wins a same-column tie">
+    <filename>/\.cntie$/</filename>
+  </prototype>
+  <prototype name="cn_y" group="test" description="close-nested end uses start backtrace">
+    <filename>/\.cny$/</filename>
+  </prototype>
+  <prototype name="def" group="test" description="pair regions">
+    <filename>/\.defpair$/</filename>
+  </prototype>
+  <prototype name="cn_pair" group="test" description="close-nested keeps pairs nested">
+    <filename>/\.cnpair$/</filename>
+  </prototype>
+  <prototype name="cn_pair_line" group="test" description="mid-line close-nested keeps pairs nested">
+    <filename>/\.cnpairl$/</filename>
+  </prototype>
+  <prototype name="cn_pair_js" group="test" description="template backtick pair is not group 0">
+    <filename>/\.cnpairjs$/</filename>
+  </prototype>
+  <prototype name="cn_eol" group="test" description="inner end with $ or overlapping barrier">
+    <filename>/\.cneol$/</filename>
+  </prototype>
+  <prototype name="cn_rec" group="test" description="recursive close-nested with backtrace">
+    <filename>/\.cnrec$/</filename>
+  </prototype>
+  <prototype name="cn_pair_indent" group="test" description="indented fence pair starts after s[0]">
+    <filename>/\.cnpairind$/</filename>
+  </prototype>
+  <prototype name="cn_pair_nopair" group="test" description="close-nested barrier without pair regions">
+    <filename>/\.cnpairnp$/</filename>
+  </prototype>
+  <prototype name="cn_pair_multi" group="test" description="nested and named pair regions on force-close">
+    <filename>/\.cnpairm$/</filename>
+  </prototype>
+
+  <type name="cn_py">
+    <region name="Str"/>
+    <region name="Kw"/>
+    <region name="Code"/>
+    <scheme name="pystr">
+      <regexp match="/[^&quot;]+/" region="Str"/>
+    </scheme>
+    <scheme name="py">
+      <regexp match="/x/" region="Kw"/>
+      <block start="/&quot;&quot;&quot;/" end="/&quot;&quot;&quot;/" scheme="pystr" region="Str"/>
+    </scheme>
+    <scheme name="cn_py">
+      <block start="/^```python.*$/" end="/^```\s*$/" scheme="py" region="Code"
+             close-nested="yes" content-priority="low"/>
+    </scheme>
+  </type>
+
+  <type name="cn_open">
+    <region name="Str"/>
+    <region name="Kw"/>
+    <region name="Code"/>
+    <scheme name="pystr">
+      <regexp match="/[^&quot;]+/" region="Str"/>
+    </scheme>
+    <scheme name="py">
+      <regexp match="/x/" region="Kw"/>
+      <block start="/&quot;&quot;&quot;/" end="/&quot;&quot;&quot;/" scheme="pystr" region="Str"/>
+    </scheme>
+    <scheme name="cn_open">
+      <block start="/^```python.*$/" end="/^```\s*$/" scheme="py" region="Code"
+             content-priority="low"/>
+    </scheme>
+  </type>
+
+  <type name="cn_js">
+    <region name="Str"/>
+    <region name="Kw"/>
+    <region name="Code"/>
+    <scheme name="jstr">
+      <regexp match="/[^`]+/" region="Str"/>
+    </scheme>
+    <scheme name="js">
+      <regexp match="/const/" region="Kw"/>
+      <block start="/`/" end="/`/" scheme="jstr" region="Str"/>
+    </scheme>
+    <scheme name="cn_js">
+      <block start="/^```js.*$/" end="/^```\s*$/" scheme="js" region="Code" close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="cn_eat">
+    <region name="Str"/>
+    <region name="Kw"/>
+    <region name="Code"/>
+    <scheme name="eat">
+      <regexp match="/`+/" region="Str"/>
+      <regexp match="/[a-z]+/" region="Kw"/>
+    </scheme>
+    <scheme name="cn_eat">
+      <block start="/^```$/" end="/^```$/" scheme="eat" region="Code" close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="cn_script">
+    <region name="Str"/>
+    <region name="Kw"/>
+    <region name="Code"/>
+    <scheme name="sstr">
+      <regexp match="/[^&quot;\\]+/" region="Str"/>
+      <regexp match="/\\./" region="Str"/>
+    </scheme>
+    <scheme name="sjs">
+      <regexp match="/[a-z]+/" region="Kw"/>
+      <block start="/&quot;/" end="/&quot;/" scheme="sstr" region="Str"/>
+    </scheme>
+    <scheme name="cn_script">
+      <block start="/&lt;script&gt;/" end="/&lt;\/script&gt;/" scheme="sjs" region="Code"
+             close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="cn_nest">
+    <region name="Str"/>
+    <region name="Kw"/>
+    <region name="Mid"/>
+    <region name="Inner"/>
+    <region name="Outer"/>
+    <scheme name="nstr">
+      <regexp match="/[^&quot;]+/" region="Str"/>
+    </scheme>
+    <scheme name="ninner">
+      <regexp match="/[a-z]+/" region="Kw"/>
+      <block start="/&quot;/" end="/&quot;/" scheme="nstr" region="Str"/>
+    </scheme>
+    <scheme name="nmid">
+      <regexp match="/X/" region="Mid"/>
+      <block start="/\[/" end="/\]/" scheme="ninner" region="Inner" close-nested="yes"/>
+    </scheme>
+    <scheme name="cn_nest">
+      <block start="/\{/" end="/\}/" scheme="nmid" region="Outer" close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="cn_tie">
+    <region name="Kw"/>
+    <region name="Inner"/>
+    <region name="Outer"/>
+    <scheme name="tinner">
+      <regexp match="/[a-z]+/" region="Kw"/>
+    </scheme>
+    <scheme name="tmid">
+      <block start="/B/" end="/Z/" scheme="tinner" region="Inner" close-nested="yes"/>
+    </scheme>
+    <scheme name="cn_tie">
+      <block start="/A/" end="/Z/" scheme="tmid" region="Outer" close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="cn_y">
+    <region name="Str"/>
+    <region name="Code"/>
+    <scheme name="ystr">
+      <regexp match="/[^&quot;]+/" region="Str"/>
+    </scheme>
+    <scheme name="ybody">
+      <block start="/&quot;&quot;&quot;/" end="/&quot;&quot;&quot;/" scheme="ystr" region="Str"/>
+    </scheme>
+    <scheme name="cn_y">
+      <block start="/^(?{m}`{3,}).*$/" end="/^(?{m}\y{m})\s*$/" scheme="ybody" region="Code"
+             close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="def">
+    <region name="Special"/>
+    <region name="PairStart" parent="Special"/>
+    <region name="PairEnd" parent="Special"/>
+  </type>
+
+  <type name="cn_pair">
+    <region name="Code"/>
+    <scheme name="inner">
+      <regexp match="/[^&quot;\n]+/"/>
+    </scheme>
+    <scheme name="body">
+      <block start="/&quot;&quot;&quot;/" end="/&quot;&quot;&quot;/" scheme="inner" inner-region="yes"
+             region00="def:PairStart" region10="def:PairEnd"/>
+      <block start="/\/\*/" end="/\*\//" scheme="inner"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+    <scheme name="cn_pair">
+      <block start="/^```\w*.*$/" end="/^```\s*$/" scheme="body" region="Code"
+             close-nested="yes" content-priority="low"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+  </type>
+
+  <type name="cn_pair_line">
+    <scheme name="empty"/>
+    <scheme name="str">
+      <block start="/&quot;/" end="/&quot;/" scheme="empty"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+    <scheme name="cn_pair_line">
+      <block start="/&lt;s&gt;/" end="/&lt;\/s&gt;/" scheme="str" close-nested="yes"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+  </type>
+
+  <type name="cn_pair_js">
+    <region name="Code"/>
+    <region name="Edge"/>
+    <region name="Tag"/>
+    <scheme name="empty"/>
+    <scheme name="body">
+      <block start="/(?:\b(\w+)\s*)?(`)/" end="/(`)/" scheme="empty"
+             region00="Edge" region01="Tag" region02="def:PairStart"
+             region10="Edge" region11="def:PairEnd"/>
+    </scheme>
+    <scheme name="cn_pair_js">
+      <block start="/^```\w*.*$/" end="/^```\s*$/" scheme="body" region="Code"
+             close-nested="yes" content-priority="low"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+  </type>
+
+  <type name="cn_eol">
+    <region name="Code"/>
+    <region name="Pre"/>
+    <region name="EndReg"/>
+    <region name="Tok"/>
+    <scheme name="pre">
+      <regexp match="/[0-9a-z]+/" region="Tok"/>
+    </scheme>
+    <scheme name="body">
+      <block start="/#/" end="/[^\\]$/" scheme="pre" region="Pre" region10="EndReg"/>
+      <block start="/!/" end="/ab&lt;\//" scheme="pre" region="Pre" region10="EndReg"/>
+    </scheme>
+    <scheme name="cn_eol">
+      <block start="/&lt;script&gt;/" end="/&lt;\/script&gt;/" scheme="body" region="Code"
+             close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="cn_rec">
+    <region name="Code"/>
+    <region name="Str"/>
+    <scheme name="rstr">
+      <regexp match="/[^&quot;]+/" region="Str"/>
+    </scheme>
+    <scheme name="rbody">
+      <block start="/^(?{m}`{3,}).*$/" end="/^(?{m}\y{m})\s*$/" scheme="rbody" region="Code"
+             close-nested="yes"/>
+      <block start="/&quot;&quot;&quot;/" end="/&quot;&quot;&quot;/" scheme="rstr" region="Str"/>
+    </scheme>
+    <scheme name="cn_rec">
+      <inherit scheme="rbody"/>
+    </scheme>
+  </type>
+
+  <type name="cn_pair_indent">
+    <region name="Code"/>
+    <scheme name="empty"/>
+    <scheme name="body">
+      <block start="/&quot;&quot;&quot;/" end="/&quot;&quot;&quot;/" scheme="empty"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+    <scheme name="cn_pair_indent">
+      <block start="/^\s*(```)\w*.*$/" end="/^\s*(```)\s*$/" scheme="body" region="Code"
+             close-nested="yes" content-priority="low"
+             region01="def:PairStart" region11="def:PairEnd"/>
+    </scheme>
+  </type>
+
+  <type name="cn_pair_nopair">
+    <scheme name="empty"/>
+    <scheme name="body">
+      <block start="/&quot;/" end="/&quot;/" scheme="empty"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+    <scheme name="cn_pair_nopair">
+      <block start="/&lt;tag&gt;/" end="/&lt;\/tag&gt;/" scheme="body" close-nested="yes"/>
+    </scheme>
+  </type>
+
+  <type name="cn_pair_multi">
+    <region name="Code"/>
+    <scheme name="empty"/>
+    <scheme name="str">
+      <regexp match="/[^&quot;\n]+/"/>
+    </scheme>
+    <scheme name="paren">
+      <block start="/&quot;/" end="/&quot;/" scheme="str"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+    <scheme name="body">
+      <block start="/\(/" end="/\)/" scheme="paren"
+             region00="def:PairStart" region10="def:PairEnd"/>
+      <block start="/(?{def:PairStart}&lt;&lt;)/" end="/(?{def:PairEnd}&gt;&gt;)/" scheme="empty"/>
+    </scheme>
+    <scheme name="cn_pair_multi">
+      <block start="/^```\w*.*$/" end="/^```\s*$/" scheme="body" region="Code"
+             close-nested="yes" content-priority="low"
+             region00="def:PairStart" region10="def:PairEnd"/>
+    </scheme>
+  </type>
+</hrc>

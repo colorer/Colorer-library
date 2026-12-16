@@ -758,12 +758,14 @@ void HrcLibrary::Impl::addSchemeBlock(SchemeImpl* scheme, const XMLNode& elem)
   const auto& attr_pr = elem.getAttrValue(hrcBlockAttrPriority);
   const auto& attr_cpr = elem.getAttrValue(hrcBlockAttrContentPriority);
   const auto& attr_ireg = elem.getAttrValue(hrcBlockAttrInnerRegion);
+  const auto& attr_cn = elem.getAttrValue(hrcBlockAttrCloseNested);
 
   auto scheme_node = std::make_unique<SchemeNodeBlock>();
   scheme_node->schemeName = std::make_unique<UnicodeString>(schemeName);
   scheme_node->lowPriority = UnicodeString(value_low).compare(attr_pr) == 0;
   scheme_node->lowContentPriority = UnicodeString(value_low).compare(attr_cpr) == 0;
   scheme_node->innerRegion = UnicodeString(value_yes).compare(attr_ireg) == 0;
+  scheme_node->closeNested = UnicodeString(value_yes).compare(attr_cn) == 0;
   scheme_node->start = std::move(start_regexp);
   scheme_node->end = std::move(end_regexp);
 
