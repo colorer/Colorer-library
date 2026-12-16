@@ -2,6 +2,7 @@
 #include <system_error>
 #include "colorer/FileType.h"
 #include "colorer/HrcLibrary.h"
+#include "colorer/Region.h"
 #include "colorer/Scheme.h"
 #include "colorer/utils/Environment.h"
 #include "colorer/utils/FileSystems.h"
@@ -22,6 +23,50 @@ TEST_CASE("Load hrc", "[hrc]")
   XmlInputSource file1 = hrcInput("type_cue.hrc");
   HrcLibrary lib;
   lib.loadSource(&file1);
+}
+
+TEST_CASE("Region spellcheck attribute", "[hrc]")
+{
+  XmlInputSource file = hrcInput("type_spell.hrc");
+  HrcLibrary lib;
+  lib.loadSource(&file);
+
+  const auto region = [&](const char* name) {
+    UnicodeString full(name);
+    const Region* found = lib.getRegion(&full);
+    REQUIRE(found != nullptr);
+    return found;
+  };
+
+  REQUIRE(region("spell:Yes")->getSpellcheck() == Region::Spellcheck::Yes);
+  REQUIRE(region("spell:No")->getSpellcheck() == Region::Spellcheck::No);
+  REQUIRE(region("spell:Plain")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spell:Broken")->getSpellcheck() == Region::Spellcheck::Inherit);
+}
+
+TEST_CASE("Type spellcheck-text attribute", "[hrc]")
+{
+  XmlInputSource file = hrcInput("type_spell.hrc");
+  HrcLibrary lib;
+  lib.loadSource(&file);
+
+  const auto type = [&](const char* name) {
+    auto* found = lib.getFileType(UnicodeString(name));
+    REQUIRE(found != nullptr);
+    return found;
+  };
+
+  const auto* spell = type("spell");
+  REQUIRE(spell->getSpellcheckText());
+  REQUIRE(spell->getParamCount() == 1);
+  REQUIRE(spell->enumParams().front() == UnicodeString("flag"));
+  REQUIRE(spell->getParamValue(UnicodeString("spellcheck-text")) == nullptr);
+
+  REQUIRE_FALSE(type("spellplain")->getSpellcheckText());
+  REQUIRE(type("spellplain")->getParamCount() == 0);
+
+  REQUIRE_FALSE(type("spellbad")->getSpellcheckText());
+  REQUIRE(type("spellbad")->getParamValue(UnicodeString("spellcheck-text")) == nullptr);
 }
 
 TEST_CASE("Load HRC expands a SYSTEM entity into the type tree", "[hrc]")

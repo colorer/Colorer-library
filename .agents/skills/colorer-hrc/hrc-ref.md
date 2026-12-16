@@ -71,12 +71,14 @@ Attrs: `name`, `description`, `group?`, `targetNamespace?`, `global?`. No filena
 
 ## Type
 
-`name` required. Children: `import`, `region`, `entity`, `scheme` (and annotation).
+`name` required. Optional `spellcheck-text="yes"` marks unmarked text of this type as prose for a spell checker. The flag is off when the attribute is absent. Any other value is logged and leaves the flag off.
+
+Children: `import`, `region`, `entity`, `scheme` (and annotation).
 
 | Child | Attrs |
 |-------|--------|
 | `import` | `type` — import that type's names |
-| `region` | `name`, `parent?` QName, `description?` |
+| `region` | `name`, `parent?` QName, `description?`, `spellcheck?` `yes`\|`no` |
 | `entity` | `name`, `value` — macro in RE as `%name;` |
 | `scheme` | `name`, `if?` / `unless?` param names |
 
@@ -86,7 +88,7 @@ Base scheme: `scheme/@name` == `type/@name`. Required for prototypes, not packag
 
 ## Regions
 
-A region is a named span. `parent` builds a tree; HRD walks parents if a name has no assign. Parse also builds a scheme enter/leave tree.
+A region is a named span. `parent` builds a tree; HRD walks parents if a name has no assign. Parse also builds a scheme enter/leave tree. `spellcheck="yes|no"` is a hint stored on the region (`Inherit` when absent or invalid). It does not change coloring. A consumer walks parents and uses the first explicit value.
 
 Convention `def:*` (package `def`, usually `default.hrc`): `Keyword`, `String`, `Number`, `Comment` / `LineComment`, `Symbol`, `Error`, `PairStart` / `PairEnd`, `Outlined`, `Text`. Pair regions must nest. `def:Error` → error list. `def:Outlined` → outliner. `def:empty` — stub scheme for a block that only paints start/end.
 

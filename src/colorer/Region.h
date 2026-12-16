@@ -11,6 +11,9 @@
 class Region
 {
  public:
+  /** Spell-check hint. Unset values inherit from the parent region. */
+  enum class Spellcheck { Inherit, Yes, No };
+
   /** Full Qualified region name (<code>def:Text</code> for example) */
   [[nodiscard]]
   virtual const UnicodeString& getName() const
@@ -57,12 +60,16 @@ class Region
     return false;
   }
 
+  /** Explicit spell-check hint on this region. <code>Inherit</code> when the attribute is absent. */
+  [[nodiscard]] Spellcheck getSpellcheck() const { return spellcheck; }
+
   /**
     Basic constructor.
     Used only by HrcLibrary.
   */
-  Region(UnicodeString _name, const UnicodeString* _description, const Region* _parent, const size_t _id)
-      : name(std::move(_name)),parent(_parent), id(_id)
+  Region(UnicodeString _name, const UnicodeString* _description, const Region* _parent, const size_t _id,
+         Spellcheck _spellcheck = Spellcheck::Inherit)
+      : name(std::move(_name)), spellcheck(_spellcheck), parent(_parent), id(_id)
   {
     if (_description != nullptr) {
       description = std::make_unique<UnicodeString>(*_description);
@@ -79,6 +86,7 @@ class Region
  protected:
   UnicodeString name;
   uUnicodeString description;
+  Spellcheck spellcheck;
   const Region* parent;
 
   /** unique id of Region */

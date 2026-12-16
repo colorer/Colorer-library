@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <prototype name="spell" group="other" description="spell regions">
+    <filename>/\.spell$/</filename>
+    <parameters>
+      <param name="flag" value="1"/>
+    </parameters>
+  </prototype>
+  <type name="spell" spellcheck-text="yes">
+    <region name="Yes" spellcheck="yes"/>
+    <region name="No" spellcheck="no"/>
+    <region name="Plain"/>
+    <region name="Broken" spellcheck="maybe"/>
+  </type>
+
+  <prototype name="spellplain" group="other" description="no spellcheck-text">
+    <filename>/\.spellplain$/</filename>
+  </prototype>
+  <type name="spellplain">
+  </type>
+
+  <prototype name="spellbad" group="other" description="bad spellcheck-text">
+    <filename>/\.spellbad$/</filename>
+  </prototype>
+  <type name="spellbad" spellcheck-text="maybe">
+  </type>
+</hrc>

@@ -450,6 +450,7 @@ void HrcLibrary::Impl::addType(const XMLNode& elem)
     return;
   }
   const auto& typeName = elem.getAttrValue(hrcTypeAttrName);
+  const auto& spellcheckText = elem.getAttrValue(hrcTypeAttrSpellcheckText);
 
   if (typeName.isEmpty()) {
     COLORER_LOG_ERROR("Unnamed type found");
@@ -465,6 +466,13 @@ void HrcLibrary::Impl::addType(const XMLNode& elem)
   if (type->pimpl->type_loading) {
     COLORER_LOG_WARN("Type '%' is loading already. Current file %", typeName, current_input_source->getPath());
     return;
+  }
+
+  if (spellcheckText.compare(value_yes) == 0) {
+    type->pimpl->spellcheck_text = true;
+  }
+  else if (!spellcheckText.isEmpty()) {
+    COLORER_LOG_ERROR("Invalid spellcheck-text value '%' on type '%'", spellcheckText, typeName);
   }
 
   type->pimpl->type_loading = true;
@@ -530,7 +538,22 @@ void HrcLibrary::Impl::addTypeRegion(const XMLNode& elem)
   const auto qname2 =
       qualifyForeignName(regionParent.isEmpty() ? nullptr : &regionParent, QualifyNameType::QNT_DEFINE, true);
 
-  const Region* region = new Region(*qname1, &regionDescr, getRegion(qname2.get()), regionNamesVector.size());
+  auto spellcheck = Region::Spellcheck::Inherit;
+  const auto& spellcheckAttr = elem.getAttrValue(hrcRegionAttrSpellcheck);
+  if (!spellcheckAttr.isEmpty()) {
+    if (spellcheckAttr.compare(value_yes) == 0) {
+      spellcheck = Region::Spellcheck::Yes;
+    }
+    else if (spellcheckAttr.compare(value_no) == 0) {
+      spellcheck = Region::Spellcheck::No;
+    }
+    else {
+      COLORER_LOG_ERROR("Invalid spellcheck value '%' on region '%'", spellcheckAttr, *qname1);
+    }
+  }
+
+  const Region* region =
+      new Region(*qname1, &regionDescr, getRegion(qname2.get()), regionNamesVector.size(), spellcheck);
   regionNamesVector.push_back(region);
   regionNamesHash.try_emplace(*qname1, region);
 }
