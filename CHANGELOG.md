@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-16
+
 ### Added
 
 - `<block close-nested="yes">` ([#54](https://github.com/colorer/Colorer-library/pull/54)). The block's `end` is a hard boundary for its content and for every block still open inside it. An unclosed string or comment in an embedded scheme no longer swallows the enclosing end (a Markdown fence, `<script>`, and similar). Default stays `no`: an inner `end` still wins over the outer one. `content-priority="low"` is unchanged and does not close nested blocks.
