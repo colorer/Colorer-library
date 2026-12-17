@@ -42,10 +42,10 @@ UNICODE_LITERAL(catHrdAttrDescription, u"description")
     <annotation/>
     <location link=""/>
   </package>
-  <type name="">
+  <type name="" spellcheck-text="">
     <annotation/>
     <import type=""/>
-    <region name="" parent="" description=""/>
+    <region name="" parent="" description="" spellcheck=""/>
     <entity name="" value=""/>
     <scheme name="" if="" unless="">
       <annotation/>
@@ -88,12 +88,14 @@ UNICODE_LITERAL(hrcPackageAttrGroup, u"group")
 UNICODE_LITERAL(hrcPackageAttrGlobal, u"global")
 UNICODE_LITERAL(hrcTagType, u"type")
 UNICODE_LITERAL(hrcTypeAttrName, u"name")
+UNICODE_LITERAL(hrcTypeAttrSpellcheckText, u"spellcheck-text")
 UNICODE_LITERAL(hrcTagImport, u"import")
 UNICODE_LITERAL(hrcImportAttrType, u"type")
 UNICODE_LITERAL(hrcTagRegion, u"region")
 UNICODE_LITERAL(hrcRegionAttrName, u"name")
 UNICODE_LITERAL(hrcRegionAttrParent, u"parent")
 UNICODE_LITERAL(hrcRegionAttrDescription, u"description")
+UNICODE_LITERAL(hrcRegionAttrSpellcheck, u"spellcheck")
 UNICODE_LITERAL(hrcTagEntity, u"entity")
 UNICODE_LITERAL(hrcEntityAttrName, u"name")
 UNICODE_LITERAL(hrcEntityAttrValue, u"value")

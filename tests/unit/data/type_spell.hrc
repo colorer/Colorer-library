@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <prototype name="spell" group="other" description="spell regions">
+    <filename>/\.spell$/</filename>
+    <parameters>
+      <param name="flag" value="1"/>
+    </parameters>
+  </prototype>
+  <type name="spell" spellcheck-text="yes">
+    <region name="Yes" spellcheck="yes"/>
+    <region name="No" spellcheck="no"/>
+    <region name="Plain"/>
+    <region name="Broken" spellcheck="maybe"/>
+    <region name="YesChild" parent="Yes"/>
+    <region name="YesGrand" parent="YesChild"/>
+    <region name="NoChild" parent="No"/>
+    <region name="PlainChild" parent="Plain"/>
+    <region name="OwnYes" parent="No" spellcheck="yes"/>
+    <region name="BrokenOnYes" parent="Yes" spellcheck="maybe"/>
+  </type>
+
+  <prototype name="spellplain" group="other" description="no spellcheck-text">
+    <filename>/\.spellplain$/</filename>
+  </prototype>
+  <type name="spellplain">
+  </type>
+
+  <prototype name="spellbad" group="other" description="bad spellcheck-text">
+    <filename>/\.spellbad$/</filename>
+  </prototype>
+  <type name="spellbad" spellcheck-text="maybe">
+  </type>
+
+  <prototype name="spellfwd" group="other" description="child region before parent">
+    <filename>/\.spellfwd$/</filename>
+  </prototype>
+  <type name="spellfwd">
+    <region name="Grand" parent="Child"/>
+    <region name="Child" parent="Root"/>
+    <region name="EarlyNo" parent="LateNo"/>
+    <region name="EarlyOwn" parent="LateNo" spellcheck="yes"/>
+    <region name="Root" spellcheck="yes"/>
+    <region name="LateNo" spellcheck="no"/>
+  </type>
+
+  <prototype name="spellcyc" group="other" description="cyclic region parents">
+    <filename>/\.spellcyc$/</filename>
+  </prototype>
+  <type name="spellcyc">
+    <region name="Self" parent="Self" spellcheck="no"/>
+    <region name="A" parent="B"/>
+    <region name="B" parent="A" spellcheck="yes"/>
+  </type>
+</hrc>

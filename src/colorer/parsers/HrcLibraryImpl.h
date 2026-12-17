@@ -56,6 +56,14 @@ class HrcLibrary::Impl
 
   std::vector<const Region*> regionNamesVector;
   std::unordered_map<UnicodeString, const Region*> regionNamesHash;
+  /** Parent name that was not defined yet. Flushed once from updateLinks. */
+  struct PendingRegionParent
+  {
+    Region* region;
+    UnicodeString parent_name;
+    FileType* type;
+  };
+  std::vector<PendingRegionParent> pending_region_parents;
   std::unordered_map<UnicodeString, UnicodeString*> schemeEntitiesHash;
 
   FileType* current_parse_type = nullptr;
@@ -78,6 +86,7 @@ class HrcLibrary::Impl
   void addType(const XMLNode& elem);
   void parseTypeBlock(const XMLNode& elem);
   void addTypeRegion(const XMLNode& elem);
+  void linkForwardRegionParents();
   void addTypeEntity(const XMLNode& elem);
   void addTypeImport(const XMLNode& elem);
 
