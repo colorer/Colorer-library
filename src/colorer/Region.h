@@ -10,6 +10,8 @@
 */
 class Region
 {
+  friend class HrcLibrary;
+
  public:
   /** Spell-check hint. Unset values inherit from the parent region. */
   enum class Spellcheck { Inherit, Yes, No };

@@ -44,6 +44,50 @@ TEST_CASE("Region spellcheck attribute", "[hrc]")
   REQUIRE(region("spell:Broken")->getSpellcheck() == Region::Spellcheck::Inherit);
 }
 
+TEST_CASE("Region parent may be defined later in the type", "[hrc]")
+{
+  XmlInputSource file = hrcInput("type_spell.hrc");
+  HrcLibrary lib;
+  lib.loadSource(&file);
+
+  const auto region = [&](const char* name) {
+    UnicodeString full(name);
+    const Region* found = lib.getRegion(&full);
+    REQUIRE(found != nullptr);
+    return found;
+  };
+
+  const auto* root = region("spellfwd:Root");
+  const auto* child = region("spellfwd:Child");
+  REQUIRE(region("spellfwd:Grand")->getParent() == child);
+  REQUIRE(child->getParent() == root);
+  REQUIRE(root->getParent() == nullptr);
+  REQUIRE(region("spellfwd:EarlyNo")->getParent() == region("spellfwd:LateNo"));
+}
+
+TEST_CASE("Region parent that closes a cycle is dropped", "[hrc]")
+{
+  XmlInputSource file = hrcInput("type_spell.hrc");
+  HrcLibrary lib;
+  lib.loadSource(&file);
+
+  const auto region = [&](const char* name) {
+    UnicodeString full(name);
+    const Region* found = lib.getRegion(&full);
+    REQUIRE(found != nullptr);
+    return found;
+  };
+
+  REQUIRE(region("spellcyc:Self")->getParent() == nullptr);
+
+  const auto* a = region("spellcyc:A");
+  const auto* b = region("spellcyc:B");
+  REQUIRE(b->getParent() == a);
+  REQUIRE(a->getParent() == nullptr);
+  REQUIRE_FALSE(a->hasParent(b));
+  REQUIRE(b->hasParent(a));
+}
+
 TEST_CASE("Type spellcheck-text attribute", "[hrc]")
 {
   XmlInputSource file = hrcInput("type_spell.hrc");
