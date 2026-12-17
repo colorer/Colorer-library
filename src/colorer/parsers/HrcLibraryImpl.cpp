@@ -585,6 +585,21 @@ void HrcLibrary::Impl::linkForwardRegionParents()
   }
   pending_region_parents.clear();
   current_parse_type = saved_type;
+
+  const auto limit = regionNamesVector.size();
+  for (const Region* region : regionNamesVector) {
+    auto decision = Region::Spellcheck::Inherit;
+    const Region* elem = region;
+    for (size_t steps = 0; elem != nullptr && steps < limit; ++steps) {
+      const auto hint = elem->getSpellcheck();
+      if (hint != Region::Spellcheck::Inherit) {
+        decision = hint;
+        break;
+      }
+      elem = elem->getParent();
+    }
+    const_cast<Region*>(region)->spellcheck_decision = decision;
+  }
 }
 
 void HrcLibrary::Impl::addTypeEntity(const XMLNode& elem)
@@ -1210,8 +1225,8 @@ void HrcLibrary::Impl::buildSearchNodes(SchemeImpl* scheme,
 
 void HrcLibrary::Impl::updateLinks()
 {
-  // Region parents. Nested loads keep names queued until this outermost
-  // pass, when every type pulled in by the file exists.
+  // Region parents and spell-check decisions. Nested loads keep names queued
+  // until this outermost pass, when every type pulled in by the file exists.
   linkForwardRegionParents();
 
   while (structureChanged) {

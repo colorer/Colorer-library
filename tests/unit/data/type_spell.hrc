@@ -11,6 +11,12 @@
     <region name="No" spellcheck="no"/>
     <region name="Plain"/>
     <region name="Broken" spellcheck="maybe"/>
+    <region name="YesChild" parent="Yes"/>
+    <region name="YesGrand" parent="YesChild"/>
+    <region name="NoChild" parent="No"/>
+    <region name="PlainChild" parent="Plain"/>
+    <region name="OwnYes" parent="No" spellcheck="yes"/>
+    <region name="BrokenOnYes" parent="Yes" spellcheck="maybe"/>
   </type>
 
   <prototype name="spellplain" group="other" description="no spellcheck-text">

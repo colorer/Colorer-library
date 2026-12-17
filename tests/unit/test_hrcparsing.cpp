@@ -39,9 +39,32 @@ TEST_CASE("Region spellcheck attribute", "[hrc]")
   };
 
   REQUIRE(region("spell:Yes")->getSpellcheck() == Region::Spellcheck::Yes);
+  REQUIRE(region("spell:Yes")->getSpellcheckDecision() == Region::Spellcheck::Yes);
+
   REQUIRE(region("spell:No")->getSpellcheck() == Region::Spellcheck::No);
+  REQUIRE(region("spell:No")->getSpellcheckDecision() == Region::Spellcheck::No);
+
   REQUIRE(region("spell:Plain")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spell:Plain")->getSpellcheckDecision() == Region::Spellcheck::Inherit);
+
   REQUIRE(region("spell:Broken")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spell:Broken")->getSpellcheckDecision() == Region::Spellcheck::Inherit);
+
+  REQUIRE(region("spell:YesChild")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spell:YesChild")->getSpellcheckDecision() == Region::Spellcheck::Yes);
+  REQUIRE(region("spell:YesGrand")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spell:YesGrand")->getSpellcheckDecision() == Region::Spellcheck::Yes);
+
+  REQUIRE(region("spell:NoChild")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spell:NoChild")->getSpellcheckDecision() == Region::Spellcheck::No);
+
+  REQUIRE(region("spell:PlainChild")->getSpellcheckDecision() == Region::Spellcheck::Inherit);
+
+  REQUIRE(region("spell:OwnYes")->getSpellcheck() == Region::Spellcheck::Yes);
+  REQUIRE(region("spell:OwnYes")->getSpellcheckDecision() == Region::Spellcheck::Yes);
+
+  REQUIRE(region("spell:BrokenOnYes")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spell:BrokenOnYes")->getSpellcheckDecision() == Region::Spellcheck::Yes);
 }
 
 TEST_CASE("Region parent may be defined later in the type", "[hrc]")
@@ -65,6 +88,29 @@ TEST_CASE("Region parent may be defined later in the type", "[hrc]")
   REQUIRE(region("spellfwd:EarlyNo")->getParent() == region("spellfwd:LateNo"));
 }
 
+TEST_CASE("Region spellcheck follows a parent defined later", "[hrc]")
+{
+  XmlInputSource file = hrcInput("type_spell.hrc");
+  HrcLibrary lib;
+  lib.loadSource(&file);
+
+  const auto region = [&](const char* name) {
+    UnicodeString full(name);
+    const Region* found = lib.getRegion(&full);
+    REQUIRE(found != nullptr);
+    return found;
+  };
+
+  REQUIRE(region("spellfwd:Grand")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spellfwd:Grand")->getSpellcheckDecision() == Region::Spellcheck::Yes);
+  REQUIRE(region("spellfwd:Child")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spellfwd:Child")->getSpellcheckDecision() == Region::Spellcheck::Yes);
+  REQUIRE(region("spellfwd:EarlyNo")->getSpellcheck() == Region::Spellcheck::Inherit);
+  REQUIRE(region("spellfwd:EarlyNo")->getSpellcheckDecision() == Region::Spellcheck::No);
+  REQUIRE(region("spellfwd:EarlyOwn")->getSpellcheck() == Region::Spellcheck::Yes);
+  REQUIRE(region("spellfwd:EarlyOwn")->getSpellcheckDecision() == Region::Spellcheck::Yes);
+}
+
 TEST_CASE("Region parent that closes a cycle is dropped", "[hrc]")
 {
   XmlInputSource file = hrcInput("type_spell.hrc");
@@ -79,6 +125,7 @@ TEST_CASE("Region parent that closes a cycle is dropped", "[hrc]")
   };
 
   REQUIRE(region("spellcyc:Self")->getParent() == nullptr);
+  REQUIRE(region("spellcyc:Self")->getSpellcheckDecision() == Region::Spellcheck::No);
 
   const auto* a = region("spellcyc:A");
   const auto* b = region("spellcyc:B");
@@ -86,6 +133,8 @@ TEST_CASE("Region parent that closes a cycle is dropped", "[hrc]")
   REQUIRE(a->getParent() == nullptr);
   REQUIRE_FALSE(a->hasParent(b));
   REQUIRE(b->hasParent(a));
+  REQUIRE(a->getSpellcheckDecision() == Region::Spellcheck::Inherit);
+  REQUIRE(b->getSpellcheckDecision() == Region::Spellcheck::Yes);
 }
 
 TEST_CASE("Type spellcheck-text attribute", "[hrc]")
