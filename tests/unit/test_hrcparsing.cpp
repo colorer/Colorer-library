@@ -4,6 +4,7 @@
 #include "colorer/FileType.h"
 #include "colorer/HrcLibrary.h"
 #include "colorer/LineSource.h"
+#include "colorer/ParserFactory.h"
 #include "colorer/Region.h"
 #include "colorer/RegionHandler.h"
 #include "colorer/Scheme.h"
@@ -323,6 +324,24 @@ TEST_CASE("Prototype overlay of a new name is refused after another type is load
 
   REQUIRE_THROWS_AS(lib.loadProtoTypes(&cue), HrcLibraryException);
   REQUIRE(lib.getFileType(UnicodeString("cue")) == nullptr);
+}
+
+TEST_CASE("ParserFactory loadHrcPath after type load logs and returns", "[hrc]")
+{
+  ParserFactory factory;
+  auto base_path = fs::path(__FILE__).parent_path() / "data" / "ov_base.hrc";
+  UnicodeString base_location(base_path.c_str());
+  factory.loadHrcPath(&base_location);
+  factory.getHrcLibrary().loadFileType(factory.getHrcLibrary().getFileType(UnicodeString("ov")));
+
+  auto cue_path = fs::path(__FILE__).parent_path() / "data" / "type_cue.hrc";
+  UnicodeString cue_location(cue_path.c_str());
+  REQUIRE_NOTHROW(factory.loadHrcPath(&cue_location));
+  REQUIRE(factory.getHrcLibrary().getFileType(UnicodeString("cue")) == nullptr);
+
+  auto settings_path = fs::path(__FILE__).parent_path() / "data" / "ov_settings.xml";
+  UnicodeString settings_location(settings_path.c_str());
+  REQUIRE_THROWS_AS(factory.loadHrcSettings(&settings_location, true), HrcLibraryException);
 }
 
 TEST_CASE("Full load then duplicate prototype is an error", "[hrc]")
