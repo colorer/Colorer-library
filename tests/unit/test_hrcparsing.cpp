@@ -1,9 +1,13 @@
 #include <catch2/catch_amalgamated.hpp>
 #include <system_error>
+#include <vector>
 #include "colorer/FileType.h"
 #include "colorer/HrcLibrary.h"
+#include "colorer/LineSource.h"
 #include "colorer/Region.h"
+#include "colorer/RegionHandler.h"
 #include "colorer/Scheme.h"
+#include "colorer/TextParser.h"
 #include "colorer/utils/Environment.h"
 #include "colorer/utils/FileSystems.h"
 #include "colorer/xml/XmlInputSource.h"
@@ -160,6 +164,74 @@ TEST_CASE("Type spellcheck-text attribute", "[hrc]")
 
   REQUIRE_FALSE(type("spellbad")->getSpellcheckText());
   REQUIRE(type("spellbad")->getParamValue(UnicodeString("spellcheck-text")) == nullptr);
+}
+
+TEST_CASE("Late type load still builds search nodes", "[hrc]")
+{
+  XmlInputSource index = hrcInput("late_index.hrc");
+  HrcLibrary lib;
+  lib.loadProtoTypes(&index);
+
+  auto* type_a = lib.getFileType(UnicodeString("latea"));
+  REQUIRE(type_a != nullptr);
+  lib.loadFileType(type_a);
+
+  auto* type_c = lib.getFileType(UnicodeString("latec"));
+  REQUIRE(type_c != nullptr);
+  REQUIRE(type_c->getBaseScheme() != nullptr);
+
+  UnicodeString child_name("lateb:Child");
+  UnicodeString parent_name("latec:P");
+  const Region* child = lib.getRegion(&child_name);
+  const Region* parent = lib.getRegion(&parent_name);
+  REQUIRE(child != nullptr);
+  REQUIRE(parent != nullptr);
+  REQUIRE(child->getParent() == parent);
+  REQUIRE(child->getSpellcheckDecision() == Region::Spellcheck::Yes);
+
+  class OneLine : public LineSource
+  {
+   public:
+    explicit OneLine(UnicodeString line) : line_(std::move(line)) {}
+    UnicodeString* getLine(size_t lno) override { return lno == 0 ? &line_ : nullptr; }
+
+   private:
+    UnicodeString line_;
+  };
+
+  class Hits : public RegionHandler
+  {
+   public:
+    std::vector<UnicodeString> names;
+    void addRegion(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* region) override
+    {
+      names.push_back(region->getName());
+    }
+    void enterScheme(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* /*region*/,
+                     const Scheme* /*scheme*/) override
+    {
+    }
+    void leaveScheme(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* /*region*/,
+                     const Scheme* /*scheme*/) override
+    {
+    }
+  };
+
+  OneLine source(UnicodeString("lateword"));
+  Hits hits;
+  TextParser parser;
+  parser.setFileType(type_c);
+  parser.setLineSource(&source);
+  parser.setRegionHandler(&hits);
+  parser.parse(0, 1, TextParser::TextParseMode::TPM_CACHE_OFF);
+
+  bool saw_word = false;
+  for (const auto& name : hits.names) {
+    if (name == UnicodeString("latec:Word")) {
+      saw_word = true;
+    }
+  }
+  REQUIRE(saw_word);
 }
 
 TEST_CASE("Load HRC expands a SYSTEM entity into the type tree", "[hrc]")

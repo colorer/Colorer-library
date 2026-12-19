@@ -88,7 +88,7 @@ Base scheme: `scheme/@name` == `type/@name`. Required for prototypes, not packag
 
 ## Regions
 
-A region is a named span. `parent` builds a tree; HRD walks parents if a name has no assign. A parent may be defined later in the same load: the link is fixed in `updateLinks`, together with scheme links. A parent that would make the chain cyclic is logged and dropped. Parse also builds a scheme enter/leave tree. `spellcheck="yes|no"` is a hint stored on the region (`Inherit` when absent or invalid). The region also stores the resolved hint: its own value, otherwise the first explicit ancestor, otherwise `Inherit`. That value is written in the same pass. It does not change coloring.
+A region is a named span. `parent` builds a tree; HRD walks parents if a name has no assign. A parent may be defined later in the same load: the link is fixed in `updateLinks`, together with scheme links, and both are repeated until a pass loads no further type. Search nodes are built only after that. A parent that would make the chain cyclic is logged and dropped. Parse also builds a scheme enter/leave tree. `spellcheck="yes|no"` is a hint stored on the region (`Inherit` when absent or invalid). The region also stores the resolved hint: its own value, otherwise the first explicit ancestor, otherwise `Inherit`. That value is written in the same pass. It does not change coloring.
 
 Convention `def:*` (package `def`, usually `default.hrc`): `Keyword`, `String`, `Number`, `Comment` / `LineComment`, `Symbol`, `Error`, `PairStart` / `PairEnd`, `Outlined`, `Text`. Pair regions must nest. `def:Error` → error list. `def:Outlined` → outliner. `def:empty` — stub scheme for a block that only paints start/end.
 

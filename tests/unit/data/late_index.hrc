@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <prototype name="latea" group="test" description="loads B from a scheme link">
+    <location link="late_a.hrc"/>
+  </prototype>
+  <prototype name="lateb" group="test" description="parent P is defined in C">
+    <location link="late_b.hrc"/>
+  </prototype>
+  <prototype name="latec" group="test" description="loaded while resolving B parent">
+    <location link="late_c.hrc"/>
+  </prototype>
+</hrc>

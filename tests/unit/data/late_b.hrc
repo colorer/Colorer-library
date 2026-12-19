@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <type name="lateb">
+    <region name="Child" parent="P"/>
+    <import type="latec"/>
+    <scheme name="lateb">
+      <regexp match="/bword/" region="Child"/>
+    </scheme>
+  </type>
+</hrc>
