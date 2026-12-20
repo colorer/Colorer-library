@@ -60,6 +60,39 @@ struct CwdGuard {
   CwdGuard& operator=(const CwdGuard&) = delete;
 };
 
+void writeTextFile(const fs::path& path, const char* contents)
+{
+  std::ofstream out(path);
+  REQUIRE(out);
+  out << contents;
+}
+
+fs::path writeEntityDocument(const fs::path& dir, const char* system_id)
+{
+  fs::create_directories(dir);
+  const auto main_xml = dir / "main.xml";
+  std::ofstream out(main_xml);
+  REQUIRE(out);
+  out << "<?xml version=\"1.0\"?>\n<!DOCTYPE root [\n  <!ENTITY frag SYSTEM \"" << system_id
+      << "\">\n]>\n<root>&frag;</root>\n";
+  return main_xml;
+}
+
+UnicodeString includedEntityText(const fs::path& main_xml)
+{
+  const auto path = colorer::Environment::from_filepath(main_xml);
+  XmlInputSource is(path);
+  XmlReader reader(is);
+  REQUIRE(reader.parse());
+  XMLNodeList nodes;
+  reader.getNodes(nodes);
+  REQUIRE_FALSE(nodes.empty());
+  REQUIRE(nodes.front().name == UnicodeString(u"root"));
+  REQUIRE_FALSE(nodes.front().children.empty());
+  REQUIRE(nodes.front().children.front().name == UnicodeString(u"included"));
+  return nodes.front().children.front().text;
+}
+
 }  // namespace
 
 TEST_CASE("Test read simple xml", "[xmlreader]")
@@ -323,5 +356,65 @@ TEST_CASE("Catalog SYSTEM entities ignore a same-name file in the process cwd", 
   REQUIRE(hrd_sets != nullptr);
   REQUIRE_FALSE(hrd_sets->children.empty());
   REQUIRE(hrd_sets->children.front().name == UnicodeString(u"hrd"));
+  REQUIRE(logger->message_print() == false);
+}
+
+TEST_CASE("SYSTEM %2520 loads the literal percent filename", "[xmlreader]")
+{
+  logger->clean_messages();
+
+  TempTree tree(fs::temp_directory_path() / "colorer_entity_pct2520");
+  const auto main_xml = writeEntityDocument(tree.root, "frag%2520name.xml");
+  writeTextFile(tree.root / "frag%20name.xml", "<included>literal-percent</included>\n");
+  writeTextFile(tree.root / "frag name.xml", "<included>space-decoy</included>\n");
+
+  REQUIRE(includedEntityText(main_xml) == UnicodeString(u"literal-percent"));
+  REQUIRE(logger->message_print() == false);
+}
+
+TEST_CASE("SYSTEM %2520 leaves a missing percent entity unloaded", "[xmlreader]")
+{
+  logger->clean_messages();
+
+  TempTree tree(fs::temp_directory_path() / "colorer_entity_pct2520_missing");
+  const auto main_xml = writeEntityDocument(tree.root, "missing%2520name.xml");
+  writeTextFile(tree.root / "missing name.xml", "<included>space-decoy</included>\n");
+
+  const auto path = colorer::Environment::from_filepath(main_xml);
+  XmlInputSource is(path);
+  XmlReader reader(is);
+  if (reader.parse()) {
+    XMLNodeList nodes;
+    reader.getNodes(nodes);
+    REQUIRE_FALSE(nodes.empty());
+    REQUIRE(nodes.front().name == UnicodeString(u"root"));
+    REQUIRE(nodes.front().children.empty());
+  }
+}
+
+TEST_CASE("SYSTEM %20 loads the space filename even when a percent-named file exists", "[xmlreader]")
+{
+  logger->clean_messages();
+
+  TempTree tree(fs::temp_directory_path() / "colorer_entity_pct20");
+  const auto main_xml = writeEntityDocument(tree.root, "has%20space.xml");
+  writeTextFile(tree.root / "has%20space.xml", "<included>literal-percent</included>\n");
+  writeTextFile(tree.root / "has space.xml", "<included>space-name</included>\n");
+
+  REQUIRE(includedEntityText(main_xml) == UnicodeString(u"space-name"));
+  REQUIRE(logger->message_print() == false);
+}
+
+TEST_CASE("SYSTEM entities keep a document directory with literal percent characters", "[xmlreader]")
+{
+  logger->clean_messages();
+
+  TempTree tree(fs::temp_directory_path() / "colorer_entity_percent_dir");
+  const auto main_xml = writeEntityDocument(tree.root / "a%20b", "ent.xml");
+  writeTextFile(tree.root / "a%20b" / "ent.xml", "<included>from-percent-dir</included>\n");
+  fs::create_directories(tree.root / "a b");
+  writeTextFile(tree.root / "a b" / "ent.xml", "<included>decoded-dir</included>\n");
+
+  REQUIRE(includedEntityText(main_xml) == UnicodeString(u"from-percent-dir"));
   REQUIRE(logger->message_print() == false);
 }
