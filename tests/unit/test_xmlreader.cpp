@@ -425,7 +425,8 @@ TEST_CASE("Absolute SYSTEM %20 loads the space directory from a percent-named do
 
   TempTree tree(fs::temp_directory_path() / "colorer_entity_abs_pct20_dir");
   const auto entity_in_percent_dir = tree.root / "a%20b" / "ent.xml";
-  const auto system_id = entity_in_percent_dir.string();
+  // SYSTEM identifiers are URI references; native Windows paths use '\'.
+  const auto system_id = entity_in_percent_dir.generic_string();
   const auto main_xml = writeEntityDocument(tree.root / "a%20b", system_id.c_str());
   writeTextFile(entity_in_percent_dir, "<included>from-percent-dir</included>\n");
   fs::create_directories(tree.root / "a b");
