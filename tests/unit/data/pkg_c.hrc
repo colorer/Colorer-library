@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <type name="pkgc">
+    <region name="Child" parent="Root"/>
+    <region name="Root" spellcheck="yes"/>
+    <region name="Word" parent="Root"/>
+    <scheme name="pkgc">
+      <regexp match="/pkgcword/" region="Word"/>
+    </scheme>
+  </type>
+</hrc>

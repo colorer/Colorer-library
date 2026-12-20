@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <prototype name="pkga" group="test" description="loads private package pkg">
+    <location link="pkg_a.hrc"/>
+  </prototype>
+  <prototype name="pkgb" group="test" description="redeclares already-loaded private package">
+    <location link="pkg_b.hrc"/>
+  </prototype>
+  <prototype name="pkgc" group="test" description="later valid load needs updateLinks">
+    <location link="pkg_c.hrc"/>
+  </prototype>
+</hrc>

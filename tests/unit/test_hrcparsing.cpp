@@ -235,6 +235,86 @@ TEST_CASE("Late type load still builds search nodes", "[hrc]")
   REQUIRE(saw_word);
 }
 
+TEST_CASE("Rejected duplicate private package still links a later type load", "[hrc]")
+{
+  XmlInputSource index = hrcInput("pkg_index.hrc");
+  HrcLibrary lib;
+  lib.loadProtoTypes(&index);
+
+  auto* type_a = lib.getFileType(UnicodeString("pkga"));
+  REQUIRE(type_a != nullptr);
+  lib.loadFileType(type_a);
+  REQUIRE(type_a->getBaseScheme() != nullptr);
+
+  UnicodeString pkg_tok("pkg:Tok");
+  REQUIRE(lib.getRegion(&pkg_tok) != nullptr);
+
+  auto* type_b = lib.getFileType(UnicodeString("pkgb"));
+  REQUIRE(type_b != nullptr);
+  lib.loadFileType(type_b);
+  REQUIRE(type_b->getBaseScheme() == nullptr);
+  REQUIRE(lib.getFileType(UnicodeString("pkg")) != nullptr);
+  REQUIRE(lib.getRegion(&pkg_tok) != nullptr);
+
+  auto* type_c = lib.getFileType(UnicodeString("pkgc"));
+  REQUIRE(type_c != nullptr);
+  lib.loadFileType(type_c);
+  REQUIRE(type_c->getBaseScheme() != nullptr);
+
+  UnicodeString child_name("pkgc:Child");
+  UnicodeString root_name("pkgc:Root");
+  const Region* child = lib.getRegion(&child_name);
+  const Region* root = lib.getRegion(&root_name);
+  REQUIRE(child != nullptr);
+  REQUIRE(root != nullptr);
+  REQUIRE(child->getParent() == root);
+  REQUIRE(child->getSpellcheckDecision() == Region::Spellcheck::Yes);
+
+  class OneLine : public LineSource
+  {
+   public:
+    explicit OneLine(UnicodeString line) : line_(std::move(line)) {}
+    UnicodeString* getLine(size_t lno) override { return lno == 0 ? &line_ : nullptr; }
+
+   private:
+    UnicodeString line_;
+  };
+
+  class Hits : public RegionHandler
+  {
+   public:
+    std::vector<UnicodeString> names;
+    void addRegion(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* region) override
+    {
+      names.push_back(region->getName());
+    }
+    void enterScheme(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* /*region*/,
+                     const Scheme* /*scheme*/) override
+    {
+    }
+    void leaveScheme(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* /*region*/,
+                     const Scheme* /*scheme*/) override
+    {
+    }
+  };
+
+  OneLine source(UnicodeString("pkgcword"));
+  Hits hits;
+  TextParser parser;
+  parser.setFileType(type_c);
+  parser.setLineSource(&source);
+  parser.setRegionHandler(&hits);
+  parser.parse(0, 1, TextParser::TextParseMode::TPM_CACHE_OFF);
+
+  bool saw_word = false;
+  for (const auto& name : hits.names) {
+    if (name == UnicodeString("pkgc:Word")) {
+      saw_word = true;
+    }
+  }
+  REQUIRE(saw_word);
+}
+
 TEST_CASE("Load HRC expands a SYSTEM entity into the type tree", "[hrc]")
 {
   XmlInputSource file = hrcInput("type_entity_incl.hrc");

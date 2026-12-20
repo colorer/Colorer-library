@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <package name="pkg" global="no" description="private package">
+  </package>
+  <type name="pkg">
+    <region name="Tok"/>
+    <scheme name="pkg">
+      <regexp match="/pkg/" region="Tok"/>
+    </scheme>
+  </type>
+  <type name="pkga">
+    <scheme name="pkga">
+      <regexp match="/a/"/>
+    </scheme>
+  </type>
+</hrc>

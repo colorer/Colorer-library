@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <package name="pkg" global="no" description="duplicate private package">
+  </package>
+  <type name="pkgb">
+    <scheme name="pkgb">
+      <regexp match="/b/"/>
+    </scheme>
+  </type>
+</hrc>
