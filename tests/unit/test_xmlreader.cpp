@@ -226,6 +226,76 @@ TEST_CASE("Catalog SYSTEM entities load from a path with spaces and Cyrillic", "
   REQUIRE_FALSE(factory.enumHrdInstances(UnicodeString(u"console")).empty());
 }
 
+TEST_CASE("Catalog load keeps a literal path that contains percent characters", "[xmlreader]")
+{
+  logger->clean_messages();
+
+  TempTree tree(fs::temp_directory_path() / "colorer_percent_path");
+  const auto catalog_file = copyCatalogWithEntities(tree.root / "a%20b");
+  const auto catalog_path = colorer::Environment::from_filepath(catalog_file);
+
+  fs::create_directories(tree.root / "a b");
+  {
+    std::ofstream decoy(tree.root / "a b" / "catalog.xml");
+    decoy << "<not-catalog/>\n";
+  }
+
+  XmlInputSource is(catalog_path);
+  XmlReader reader(is);
+  REQUIRE(reader.parse());
+
+  XMLNodeList nodes;
+  reader.getNodes(nodes);
+  REQUIRE_FALSE(nodes.empty());
+  REQUIRE(nodes.front().name == UnicodeString(u"catalog"));
+  const XMLNode* hrd_sets = childNamed(nodes.front(), u"hrd-sets");
+  REQUIRE(hrd_sets != nullptr);
+  REQUIRE_FALSE(hrd_sets->children.empty());
+  REQUIRE(hrd_sets->children.front().name == UnicodeString(u"hrd"));
+  REQUIRE(logger->message_print() == false);
+
+  ParserFactory factory;
+  REQUIRE_NOTHROW(factory.loadCatalog(&catalog_path));
+  REQUIRE_FALSE(factory.enumHrdInstances(UnicodeString(u"console")).empty());
+}
+
+TEST_CASE("Catalog SYSTEM entities keep a libxml2-resolved relative path", "[xmlreader]")
+{
+  logger->clean_messages();
+
+  TempTree tree(fs::temp_directory_path() / "colorer_relative_entity");
+  copyCatalogWithEntities(tree.root / "base");
+  fs::create_directories(tree.root / "base" / "base" / "hrd");
+  {
+    std::ofstream duplicate(tree.root / "base" / "base" / "hrd" / "catalog-console.xml");
+    duplicate << "<hrd class=\"console\" name=\"duplicate\" description=\"wrong nested file\">\n"
+                 "    <location link=\"dummy.hrd\"/>\n"
+                 "</hrd>\n";
+  }
+
+  const CwdGuard cwd(tree.root);
+  UnicodeString catalog_path(u"base/catalog.xml");
+  XmlInputSource is(catalog_path);
+  XmlReader reader(is);
+  REQUIRE(reader.parse());
+
+  XMLNodeList nodes;
+  reader.getNodes(nodes);
+  REQUIRE_FALSE(nodes.empty());
+  const XMLNode* hrd_sets = childNamed(nodes.front(), u"hrd-sets");
+  REQUIRE(hrd_sets != nullptr);
+  REQUIRE_FALSE(hrd_sets->children.empty());
+  REQUIRE(hrd_sets->children.front().name == UnicodeString(u"hrd"));
+  REQUIRE(hrd_sets->children.front().getAttrValue(UnicodeString(u"name")) == UnicodeString(u"default"));
+  REQUIRE(logger->message_print() == false);
+
+  ParserFactory factory;
+  REQUIRE_NOTHROW(factory.loadCatalog(&catalog_path));
+  const auto hrds = factory.enumHrdInstances(UnicodeString(u"console"));
+  REQUIRE(hrds.size() == 1);
+  REQUIRE(hrds.front()->hrd_name == UnicodeString(u"default"));
+}
+
 TEST_CASE("Catalog SYSTEM entities ignore a same-name file in the process cwd", "[xmlreader]")
 {
   logger->clean_messages();
