@@ -418,3 +418,18 @@ TEST_CASE("SYSTEM entities keep a document directory with literal percent charac
   REQUIRE(includedEntityText(main_xml) == UnicodeString(u"from-percent-dir"));
   REQUIRE(logger->message_print() == false);
 }
+
+TEST_CASE("SYSTEM %2520 keeps a subdirectory with a literal percent name", "[xmlreader]")
+{
+  logger->clean_messages();
+
+  TempTree tree(fs::temp_directory_path() / "colorer_entity_pct2520_subdir");
+  const auto main_xml = writeEntityDocument(tree.root, "sub%2520dir/defs.xml");
+  fs::create_directories(tree.root / "sub%20dir");
+  fs::create_directories(tree.root / "sub dir");
+  writeTextFile(tree.root / "sub%20dir" / "defs.xml", "<included>literal-percent-dir</included>\n");
+  writeTextFile(tree.root / "sub dir" / "defs.xml", "<included>space-decoy</included>\n");
+
+  REQUIRE(includedEntityText(main_xml) == UnicodeString(u"literal-percent-dir"));
+  REQUIRE(logger->message_print() == false);
+}
