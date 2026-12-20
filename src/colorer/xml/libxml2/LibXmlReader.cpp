@@ -1,5 +1,6 @@
 #include "colorer/xml/libxml2/LibXmlReader.h"
 #include <libxml/parserInternals.h>
+#include <libxml/SAX2.h>
 #include <libxml/uri.h>
 #include <cstdarg>
 #include <cstdio>
@@ -24,6 +25,7 @@ namespace {
 struct XmlLoadContext
 {
   UnicodeString current_file;
+  UnicodeString current_system_id;
   bool is_first_call = true;
 };
 
@@ -56,6 +58,45 @@ XmlLoadContext* loadContext(xmlParserCtxtPtr ctxt)
     return static_cast<XmlLoadContext*>(ctxt->_private);
   }
   return nullptr;
+}
+
+UnicodeString xmlCharsToUnicode(const xmlChar* text)
+{
+  if (text == nullptr) {
+    return {};
+  }
+  const auto* utf8 = reinterpret_cast<const char*>(text);
+  auto decoded = Encodings::fromUTF8(const_cast<char*>(utf8), static_cast<int32_t>(strlen(utf8)));
+  return decoded ? UnicodeString(*decoded.get()) : UnicodeString();
+}
+
+void rememberSystemId(void* ctx, const xmlChar* system_id)
+{
+  XmlLoadContext* load = loadContext(static_cast<xmlParserCtxtPtr>(ctx));
+  if (load == nullptr) {
+    return;
+  }
+  load->current_system_id = xmlCharsToUnicode(system_id);
+}
+
+xmlEntityPtr rememberGetEntity(void* ctx, const xmlChar* name)
+{
+  xmlEntityPtr entity = xmlSAX2GetEntity(ctx, name);
+  rememberSystemId(ctx, entity != nullptr ? entity->SystemID : nullptr);
+  return entity;
+}
+
+xmlEntityPtr rememberGetParameterEntity(void* ctx, const xmlChar* name)
+{
+  xmlEntityPtr entity = xmlSAX2GetParameterEntity(ctx, name);
+  rememberSystemId(ctx, entity != nullptr ? entity->SystemID : nullptr);
+  return entity;
+}
+
+xmlParserInputPtr rememberResolveEntity(void* ctx, const xmlChar* publicId, const xmlChar* systemId)
+{
+  rememberSystemId(ctx, systemId);
+  return xmlSAX2ResolveEntity(ctx, publicId, systemId);
 }
 
 UnicodeString unescapeXmlUri(const UnicodeString& url)
@@ -131,6 +172,17 @@ UnicodeString parentDirectoryPrefix(const UnicodeString& prefix)
   }
   return directoryPrefix(UnicodeString(prefix, 0, prefix.length() - 1));
 }
+
+bool isAbsoluteSystemIdentifier(const UnicodeString& system_id)
+{
+  if (system_id.isEmpty()) {
+    return false;
+  }
+  if (isFileUriReference(system_id) || system_id.indexOf(UnicodeString(u"://")) != -1) {
+    return true;
+  }
+  return colorer::Environment::to_filepath(&system_id).is_absolute();
+}
 #endif
 
 // xmlCtxtReadFile and env: expansion supply filesystem paths. Percent sequences
@@ -143,12 +195,14 @@ UnicodeString filesystemXmlPath(const UnicodeString& url)
   return url;
 }
 
-// SYSTEM identifiers are URI references. xmlBuildURI joins them to the document
-// path, so an absolute callback URL can mix a literal filesystem directory with
-// a percent-encoded entity suffix. Decode only the URI part.
+// SYSTEM identifiers are URI references. xmlBuildURI can produce the same
+// callback URL for a relative identifier and an absolute identifier, so
+// decoding uses the original SYSTEM identifier. A matching document-directory
+// prefix cannot distinguish those cases.
 // libxml2 2.13+ unescapes that SYSTEM reference while resolving a filesystem
 // base, so the callback path is already a filesystem name.
-UnicodeString decodeEntityXmlUrl(const UnicodeString& url, const UnicodeString& document_path)
+UnicodeString decodeEntityXmlUrl(const UnicodeString& url, const UnicodeString& document_path,
+                                 const UnicodeString& system_id)
 {
   if (isFileUriReference(url)) {
     return decodeXmlUriReference(url);
@@ -156,8 +210,13 @@ UnicodeString decodeEntityXmlUrl(const UnicodeString& url, const UnicodeString& 
 
 #if LIBXML_VERSION >= 21300
   (void) document_path;
+  (void) system_id;
   return url;
 #else
+  if (isAbsoluteSystemIdentifier(system_id)) {
+    return unescapeXmlUri(url);
+  }
+
   const auto as_path = colorer::Environment::to_filepath(&url);
   if (!as_path.is_absolute()) {
     return unescapeXmlUri(url);
@@ -215,6 +274,11 @@ LibXmlReader::LibXmlReader(const UnicodeString& source_file)
   load.current_file = absoluteFilesystemXmlPath(source_file);
   ctxt->_private = &load;
   const XmlLoadCurrent current(&load);
+  if (ctxt->sax != nullptr) {
+    ctxt->sax->getEntity = rememberGetEntity;
+    ctxt->sax->getParameterEntity = rememberGetParameterEntity;
+    ctxt->sax->resolveEntity = rememberResolveEntity;
+  }
 
   xmlDocPtr xmldoc =
       xmlCtxtReadFile(ctxt, colorer::Environment::to_utf8_path(load.current_file).c_str(), nullptr, XML_PARSE_NOENT | XML_PARSE_NONET);
@@ -405,7 +469,7 @@ xmlParserInputPtr LibXmlReader::xmlMyExternalEntityLoader(const char* URL, const
     string_url = filesystemXmlPath(string_url);
   }
   else {
-    string_url = decodeEntityXmlUrl(string_url, load->current_file);
+    string_url = decodeEntityXmlUrl(string_url, load->current_file, load->current_system_id);
   }
 
   if (!load->is_first_call) {

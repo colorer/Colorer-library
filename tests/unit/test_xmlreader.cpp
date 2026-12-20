@@ -419,6 +419,22 @@ TEST_CASE("SYSTEM entities keep a document directory with literal percent charac
   REQUIRE(logger->message_print() == false);
 }
 
+TEST_CASE("Absolute SYSTEM %20 loads the space directory from a percent-named document path", "[xmlreader]")
+{
+  logger->clean_messages();
+
+  TempTree tree(fs::temp_directory_path() / "colorer_entity_abs_pct20_dir");
+  const auto entity_in_percent_dir = tree.root / "a%20b" / "ent.xml";
+  const auto system_id = entity_in_percent_dir.string();
+  const auto main_xml = writeEntityDocument(tree.root / "a%20b", system_id.c_str());
+  writeTextFile(entity_in_percent_dir, "<included>from-percent-dir</included>\n");
+  fs::create_directories(tree.root / "a b");
+  writeTextFile(tree.root / "a b" / "ent.xml", "<included>decoded-dir</included>\n");
+
+  REQUIRE(includedEntityText(main_xml) == UnicodeString(u"decoded-dir"));
+  REQUIRE(logger->message_print() == false);
+}
+
 TEST_CASE("SYSTEM %2520 keeps a subdirectory with a literal percent name", "[xmlreader]")
 {
   logger->clean_messages();
