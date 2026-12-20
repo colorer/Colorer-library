@@ -419,7 +419,6 @@ xmlParserInputPtr LibXmlReader::xmlMyExternalEntityLoader(const char* URL, const
     // xmlNewInputFromFile tries an unescaped fallback after a failed open.
     // Open only the resolved filesystem name.
     if (!colorer::Environment::isRegularFile(string_url)) {
-      load->is_first_call = false;
       return nullptr;
     }
   }
