@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <type name="failb">
+    <region name="Child" parent="Root"/>
+    <region name="Root" spellcheck="yes"/>
+    <scheme name="failb">
+      <regexp match="/failb/"/>
+    </scheme>
+  </type>
+  <package name="failpkg" global="no" description="duplicate private package">
+  </package>
+</hrc>

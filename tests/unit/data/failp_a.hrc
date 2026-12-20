@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <type name="faila">
+    <scheme name="faila">
+      <inherit scheme="failb"/>
+    </scheme>
+    <import type="failb"/>
+  </type>
+</hrc>

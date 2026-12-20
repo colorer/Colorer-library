@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <type name="latec">
+    <region name="P" spellcheck="yes"/>
+    <region name="Word" parent="P"/>
+    <scheme name="latec">
+      <regexp match="/lateword/" region="Word"/>
+    </scheme>
+  </type>
+</hrc>

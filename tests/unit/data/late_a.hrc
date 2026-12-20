@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <type name="latea">
+    <scheme name="latea">
+      <inherit scheme="lateb"/>
+    </scheme>
+    <import type="lateb"/>
+  </type>
+</hrc>

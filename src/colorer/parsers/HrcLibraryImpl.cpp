@@ -136,6 +136,9 @@ void HrcLibrary::Impl::loadFileType(FileType* filetype)
   thisType->pimpl->input_source_loading = false;
   if (thisType->pimpl->load_broken) {
     typeContentLoaded = true;
+    // A nested load can finish a type, queue region parents, then throw.
+    // Those mutations stay in the library, so updateLinks must run again.
+    structureChanged = true;
   }
 }
 
@@ -257,12 +260,19 @@ void HrcLibrary::Impl::parseHRC(const XmlInputSource& is)
     updateStarted = true;
   }
 
-  parseHrcBlock(*nodes.begin());
+  try {
+    parseHrcBlock(*nodes.begin());
 
-  structureChanged = true;
-  if (globalUpdateStarted) {
-    updateLinks();
-    updateStarted = false;
+    structureChanged = true;
+    if (globalUpdateStarted) {
+      updateLinks();
+      updateStarted = false;
+    }
+  } catch (...) {
+    if (globalUpdateStarted) {
+      updateStarted = false;
+    }
+    throw;
   }
 
   COLORER_LOG_DEBUG("end parse '%'", is.getPath());
@@ -1225,12 +1235,13 @@ void HrcLibrary::Impl::buildSearchNodes(SchemeImpl* scheme,
 
 void HrcLibrary::Impl::updateLinks()
 {
-  // Region parents and spell-check decisions. Nested loads keep names queued
-  // until this outermost pass, when every type pulled in by the file exists.
-  linkForwardRegionParents();
-
+  // Nested loads queue region parents and set structureChanged, including a
+  // load that keeps a completed type and then throws. Resolve those parents
+  // and scheme links until a pass loads nothing more. Search nodes are built
+  // only after that, so a type loaded by a parent link still gets them.
   while (structureChanged) {
     structureChanged = false;
+    linkForwardRegionParents();
     for (auto const& [key, scheme] : schemeHash) {
       if (!scheme->fileType->pimpl->loadDone) {
         continue;
@@ -1355,9 +1366,6 @@ void HrcLibrary::Impl::updateLinks()
       }
     }
   }
-
-  // A scheme link may have loaded another type after the first flush.
-  linkForwardRegionParents();
 }
 
 uUnicodeString HrcLibrary::Impl::qualifyOwnName(const UnicodeString& name) const

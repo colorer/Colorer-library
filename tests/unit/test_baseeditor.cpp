@@ -373,8 +373,8 @@ TEST_CASE("close-nested force-close does not pair an open delimiter with the fen
 
     PairMatch* delim = editor.searchGlobalPair(delim_line, delim_pos);
     REQUIRE(delim != nullptr);
-    REQUIRE(delim->end != nullptr);
-    REQUIRE(delim->end->start == delim->end->end);
+    REQUIRE(delim->eline == -1);
+    REQUIRE(delim->end == nullptr);
 
     PairMatch* close = editor.searchGlobalPair(fence_line, 0);
     REQUIRE(close != nullptr);
@@ -416,8 +416,8 @@ TEST_CASE("close-nested force-close does not pair an open delimiter with the fen
 
     PairMatch* tick = editor.searchGlobalPair(1, 10);
     REQUIRE(tick != nullptr);
-    REQUIRE(tick->end != nullptr);
-    REQUIRE(tick->end->start == tick->end->end);
+    REQUIRE(tick->eline == -1);
+    REQUIRE(tick->end == nullptr);
 
     PairMatch* fence = editor.searchGlobalPair(0, 0);
     REQUIRE(fence != nullptr);
@@ -472,6 +472,11 @@ TEST_CASE("close-nested force-close does not pair an open delimiter with the fen
 
     REQUIRE(editor.searchGlobalPair(2, 0) == nullptr);
 
+    PairMatch* quote = editor.searchGlobalPair(1, 2);
+    REQUIRE(quote != nullptr);
+    REQUIRE(quote->eline == -1);
+    REQUIRE(quote->end == nullptr);
+
     PairMatch* fence = editor.searchGlobalPair(0, 2);
     REQUIRE(fence != nullptr);
     REQUIRE(fence->end != nullptr);
@@ -486,6 +491,7 @@ TEST_CASE("close-nested force-close does not pair an open delimiter with the fen
     REQUIRE(close->end->start == 2);
     REQUIRE(close->end->end == 5);
 
+    editor.releasePairMatch(quote);
     editor.releasePairMatch(fence);
     editor.releasePairMatch(close);
   }

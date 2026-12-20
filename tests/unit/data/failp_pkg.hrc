@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <package name="failpkg" global="no" description="private package">
+  </package>
+  <type name="failpkg">
+    <scheme name="failpkg">
+      <regexp match="/failpkg/"/>
+    </scheme>
+  </type>
+  <type name="failpkgload">
+    <scheme name="failpkgload">
+      <regexp match="/pkgload/"/>
+    </scheme>
+  </type>
+</hrc>

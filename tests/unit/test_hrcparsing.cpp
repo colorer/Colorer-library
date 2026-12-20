@@ -1,9 +1,14 @@
 #include <catch2/catch_amalgamated.hpp>
 #include <system_error>
+#include <vector>
 #include "colorer/FileType.h"
 #include "colorer/HrcLibrary.h"
+#include "colorer/LineSource.h"
+#include "colorer/ParserFactory.h"
 #include "colorer/Region.h"
+#include "colorer/RegionHandler.h"
 #include "colorer/Scheme.h"
+#include "colorer/TextParser.h"
 #include "colorer/utils/Environment.h"
 #include "colorer/utils/FileSystems.h"
 #include "colorer/xml/XmlInputSource.h"
@@ -162,6 +167,185 @@ TEST_CASE("Type spellcheck-text attribute", "[hrc]")
   REQUIRE(type("spellbad")->getParamValue(UnicodeString("spellcheck-text")) == nullptr);
 }
 
+TEST_CASE("Late type load still builds search nodes", "[hrc]")
+{
+  XmlInputSource index = hrcInput("late_index.hrc");
+  HrcLibrary lib;
+  lib.loadProtoTypes(&index);
+
+  auto* type_a = lib.getFileType(UnicodeString("latea"));
+  REQUIRE(type_a != nullptr);
+  lib.loadFileType(type_a);
+
+  auto* type_c = lib.getFileType(UnicodeString("latec"));
+  REQUIRE(type_c != nullptr);
+  REQUIRE(type_c->getBaseScheme() != nullptr);
+
+  UnicodeString child_name("lateb:Child");
+  UnicodeString parent_name("latec:P");
+  const Region* child = lib.getRegion(&child_name);
+  const Region* parent = lib.getRegion(&parent_name);
+  REQUIRE(child != nullptr);
+  REQUIRE(parent != nullptr);
+  REQUIRE(child->getParent() == parent);
+  REQUIRE(child->getSpellcheckDecision() == Region::Spellcheck::Yes);
+
+  class OneLine : public LineSource
+  {
+   public:
+    explicit OneLine(UnicodeString line) : line_(std::move(line)) {}
+    UnicodeString* getLine(size_t lno) override { return lno == 0 ? &line_ : nullptr; }
+
+   private:
+    UnicodeString line_;
+  };
+
+  class Hits : public RegionHandler
+  {
+   public:
+    std::vector<UnicodeString> names;
+    void addRegion(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* region) override
+    {
+      names.push_back(region->getName());
+    }
+    void enterScheme(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* /*region*/,
+                     const Scheme* /*scheme*/) override
+    {
+    }
+    void leaveScheme(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* /*region*/,
+                     const Scheme* /*scheme*/) override
+    {
+    }
+  };
+
+  OneLine source(UnicodeString("lateword"));
+  Hits hits;
+  TextParser parser;
+  parser.setFileType(type_c);
+  parser.setLineSource(&source);
+  parser.setRegionHandler(&hits);
+  parser.parse(0, 1, TextParser::TextParseMode::TPM_CACHE_OFF);
+
+  bool saw_word = false;
+  for (const auto& name : hits.names) {
+    if (name == UnicodeString("latec:Word")) {
+      saw_word = true;
+    }
+  }
+  REQUIRE(saw_word);
+}
+
+TEST_CASE("Rejected duplicate private package still links a later type load", "[hrc]")
+{
+  XmlInputSource index = hrcInput("pkg_index.hrc");
+  HrcLibrary lib;
+  lib.loadProtoTypes(&index);
+
+  auto* type_a = lib.getFileType(UnicodeString("pkga"));
+  REQUIRE(type_a != nullptr);
+  lib.loadFileType(type_a);
+  REQUIRE(type_a->getBaseScheme() != nullptr);
+
+  UnicodeString pkg_tok("pkg:Tok");
+  REQUIRE(lib.getRegion(&pkg_tok) != nullptr);
+
+  auto* type_b = lib.getFileType(UnicodeString("pkgb"));
+  REQUIRE(type_b != nullptr);
+  lib.loadFileType(type_b);
+  REQUIRE(type_b->getBaseScheme() == nullptr);
+  REQUIRE(lib.getFileType(UnicodeString("pkg")) != nullptr);
+  REQUIRE(lib.getRegion(&pkg_tok) != nullptr);
+
+  auto* type_c = lib.getFileType(UnicodeString("pkgc"));
+  REQUIRE(type_c != nullptr);
+  lib.loadFileType(type_c);
+  REQUIRE(type_c->getBaseScheme() != nullptr);
+
+  UnicodeString child_name("pkgc:Child");
+  UnicodeString root_name("pkgc:Root");
+  const Region* child = lib.getRegion(&child_name);
+  const Region* root = lib.getRegion(&root_name);
+  REQUIRE(child != nullptr);
+  REQUIRE(root != nullptr);
+  REQUIRE(child->getParent() == root);
+  REQUIRE(child->getSpellcheckDecision() == Region::Spellcheck::Yes);
+
+  class OneLine : public LineSource
+  {
+   public:
+    explicit OneLine(UnicodeString line) : line_(std::move(line)) {}
+    UnicodeString* getLine(size_t lno) override { return lno == 0 ? &line_ : nullptr; }
+
+   private:
+    UnicodeString line_;
+  };
+
+  class Hits : public RegionHandler
+  {
+   public:
+    std::vector<UnicodeString> names;
+    void addRegion(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* region) override
+    {
+      names.push_back(region->getName());
+    }
+    void enterScheme(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* /*region*/,
+                     const Scheme* /*scheme*/) override
+    {
+    }
+    void leaveScheme(size_t /*lno*/, UnicodeString* /*line*/, int /*sx*/, int /*ex*/, const Region* /*region*/,
+                     const Scheme* /*scheme*/) override
+    {
+    }
+  };
+
+  OneLine source(UnicodeString("pkgcword"));
+  Hits hits;
+  TextParser parser;
+  parser.setFileType(type_c);
+  parser.setLineSource(&source);
+  parser.setRegionHandler(&hits);
+  parser.parse(0, 1, TextParser::TextParseMode::TPM_CACHE_OFF);
+
+  bool saw_word = false;
+  for (const auto& name : hits.names) {
+    if (name == UnicodeString("pkgc:Word")) {
+      saw_word = true;
+    }
+  }
+  REQUIRE(saw_word);
+}
+
+TEST_CASE("Partially failed nested load still links a retained forward parent", "[hrc]")
+{
+  XmlInputSource index = hrcInput("failp_index.hrc");
+  HrcLibrary lib;
+  lib.loadProtoTypes(&index);
+
+  auto* type_pkg = lib.getFileType(UnicodeString("failpkgload"));
+  REQUIRE(type_pkg != nullptr);
+  lib.loadFileType(type_pkg);
+  REQUIRE(type_pkg->getBaseScheme() != nullptr);
+  REQUIRE(lib.getFileType(UnicodeString("failpkg")) != nullptr);
+
+  auto* type_a = lib.getFileType(UnicodeString("faila"));
+  REQUIRE(type_a != nullptr);
+  lib.loadFileType(type_a);
+  REQUIRE(type_a->getBaseScheme() != nullptr);
+
+  auto* type_b = lib.getFileType(UnicodeString("failb"));
+  REQUIRE(type_b != nullptr);
+  REQUIRE(type_b->getBaseScheme() != nullptr);
+
+  UnicodeString child_name("failb:Child");
+  UnicodeString root_name("failb:Root");
+  const Region* child = lib.getRegion(&child_name);
+  const Region* root = lib.getRegion(&root_name);
+  REQUIRE(child != nullptr);
+  REQUIRE(root != nullptr);
+  REQUIRE(child->getParent() == root);
+  REQUIRE(child->getSpellcheckDecision() == Region::Spellcheck::Yes);
+}
+
 TEST_CASE("Load HRC expands a SYSTEM entity into the type tree", "[hrc]")
 {
   XmlInputSource file = hrcInput("type_entity_incl.hrc");
@@ -251,6 +435,24 @@ TEST_CASE("Prototype overlay of a new name is refused after another type is load
 
   REQUIRE_THROWS_AS(lib.loadProtoTypes(&cue), HrcLibraryException);
   REQUIRE(lib.getFileType(UnicodeString("cue")) == nullptr);
+}
+
+TEST_CASE("ParserFactory loadHrcPath after type load logs and returns", "[hrc]")
+{
+  ParserFactory factory;
+  auto base_path = fs::path(__FILE__).parent_path() / "data" / "ov_base.hrc";
+  UnicodeString base_location(base_path.c_str());
+  factory.loadHrcPath(&base_location);
+  factory.getHrcLibrary().loadFileType(factory.getHrcLibrary().getFileType(UnicodeString("ov")));
+
+  auto cue_path = fs::path(__FILE__).parent_path() / "data" / "type_cue.hrc";
+  UnicodeString cue_location(cue_path.c_str());
+  REQUIRE_NOTHROW(factory.loadHrcPath(&cue_location));
+  REQUIRE(factory.getHrcLibrary().getFileType(UnicodeString("cue")) == nullptr);
+
+  auto settings_path = fs::path(__FILE__).parent_path() / "data" / "ov_settings.xml";
+  UnicodeString settings_location(settings_path.c_str());
+  REQUIRE_THROWS_AS(factory.loadHrcSettings(&settings_location, true), HrcLibraryException);
 }
 
 TEST_CASE("Full load then duplicate prototype is an error", "[hrc]")

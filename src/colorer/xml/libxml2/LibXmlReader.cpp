@@ -1,10 +1,12 @@
 #include "colorer/xml/libxml2/LibXmlReader.h"
 #include <libxml/parserInternals.h>
+#include <libxml/SAX2.h>
 #include <libxml/uri.h>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <system_error>
 #include <utility>
 #include "colorer/Exception.h"
 #include "colorer/base/BaseNames.h"
@@ -23,6 +25,7 @@ namespace {
 struct XmlLoadContext
 {
   UnicodeString current_file;
+  UnicodeString current_system_id;
   bool is_first_call = true;
 };
 
@@ -57,43 +60,217 @@ XmlLoadContext* loadContext(xmlParserCtxtPtr ctxt)
   return nullptr;
 }
 
-UnicodeString decodeFilesystemXmlUrl(const UnicodeString& url)
+UnicodeString xmlCharsToUnicode(const xmlChar* text)
+{
+  if (text == nullptr) {
+    return {};
+  }
+  const auto* utf8 = reinterpret_cast<const char*>(text);
+  auto decoded = Encodings::fromUTF8(const_cast<char*>(utf8), static_cast<int32_t>(strlen(utf8)));
+  return decoded ? UnicodeString(*decoded.get()) : UnicodeString();
+}
+
+void rememberSystemId(void* ctx, const xmlChar* system_id)
+{
+  XmlLoadContext* load = loadContext(static_cast<xmlParserCtxtPtr>(ctx));
+  if (load == nullptr) {
+    return;
+  }
+  load->current_system_id = xmlCharsToUnicode(system_id);
+}
+
+xmlEntityPtr declaredEntity(xmlParserCtxtPtr ctxt, const xmlChar* name)
+{
+  if (ctxt == nullptr || name == nullptr) {
+    return nullptr;
+  }
+  if (ctxt->inSubset == 0) {
+    xmlEntityPtr predefined = xmlGetPredefinedEntity(name);
+    if (predefined != nullptr) {
+      return predefined;
+    }
+  }
+  if (ctxt->myDoc == nullptr) {
+    return nullptr;
+  }
+  return xmlGetDocEntity(ctxt->myDoc, name);
+}
+
+xmlEntityPtr rememberGetEntity(void* ctx, const xmlChar* name)
+{
+  // libxml2 before 2.9.11 loads external entities from xmlSAX2GetEntity when
+  // XML_PARSE_NOENT is set, so the SYSTEM identifier must be recorded first.
+  xmlEntityPtr declared = declaredEntity(static_cast<xmlParserCtxtPtr>(ctx), name);
+  rememberSystemId(ctx, declared != nullptr ? declared->SystemID : nullptr);
+  return xmlSAX2GetEntity(ctx, name);
+}
+
+xmlEntityPtr rememberGetParameterEntity(void* ctx, const xmlChar* name)
+{
+  xmlEntityPtr entity = xmlSAX2GetParameterEntity(ctx, name);
+  rememberSystemId(ctx, entity != nullptr ? entity->SystemID : nullptr);
+  return entity;
+}
+
+xmlParserInputPtr rememberResolveEntity(void* ctx, const xmlChar* publicId, const xmlChar* systemId)
+{
+  rememberSystemId(ctx, systemId);
+  return xmlSAX2ResolveEntity(ctx, publicId, systemId);
+}
+
+UnicodeString unescapeXmlUri(const UnicodeString& url)
 {
   const auto utf8 = colorer::Environment::to_utf8_path(url);
   char* const unescaped = xmlURIUnescapeString(utf8.c_str(), -1, nullptr);
-  UnicodeString decoded;
-  if (unescaped != nullptr) {
-    decoded = *Encodings::fromUTF8(unescaped, static_cast<int32_t>(strlen(unescaped)));
-    xmlFree(unescaped);
+  if (unescaped == nullptr) {
+    return url;
   }
-  else {
-    decoded = url;
-  }
+  UnicodeString decoded = *Encodings::fromUTF8(unescaped, static_cast<int32_t>(strlen(unescaped)));
+  xmlFree(unescaped);
+  return decoded;
+}
 
+bool isFileUriReference(const UnicodeString& url)
+{
+  return url.startsWith(u"file:");
+}
+
+UnicodeString stripFileUriPrefix(UnicodeString path)
+{
   static const UnicodeString file_localhost(u"file://localhost");
   static const UnicodeString file_slashes(u"file://");
   static const UnicodeString file_scheme(u"file:");
-  if (decoded.startsWith(file_localhost)) {
-    decoded = UnicodeString(decoded, file_localhost.length());
+  if (path.startsWith(file_localhost)) {
+    path = UnicodeString(path, file_localhost.length());
   }
-  else if (decoded.startsWith(file_slashes)) {
-    decoded = UnicodeString(decoded, file_slashes.length());
+  else if (path.startsWith(file_slashes)) {
+    path = UnicodeString(path, file_slashes.length());
   }
-  else if (decoded.startsWith(file_scheme)) {
-    decoded = UnicodeString(decoded, file_scheme.length());
+  else if (path.startsWith(file_scheme)) {
+    path = UnicodeString(path, file_scheme.length());
   }
 
 #ifdef WIN32
-  if (decoded.startsWith("/") && decoded.length() > 2 && decoded[2] == ':') {
-    decoded = UnicodeString(decoded, 1);
+  if (path.startsWith("/") && path.length() > 2 && path[2] == ':') {
+    path = UnicodeString(path, 1);
   }
 #endif
+  return path;
+}
+
+UnicodeString decodeXmlUriReference(const UnicodeString& url)
+{
+  return stripFileUriPrefix(unescapeXmlUri(url));
+}
+
+#if LIBXML_VERSION < 21300
+int32_t lastPathSeparator(const UnicodeString& path)
+{
+  const auto slash = path.lastIndexOf('/');
+#ifdef WIN32
+  const auto backslash = path.lastIndexOf('\\');
+  return slash > backslash ? slash : backslash;
+#else
+  return slash;
+#endif
+}
+
+UnicodeString directoryPrefix(const UnicodeString& path)
+{
+  const auto pos = lastPathSeparator(path);
+  if (pos < 0) {
+    return {};
+  }
+  return UnicodeString(path, 0, pos + 1);
+}
+
+UnicodeString parentDirectoryPrefix(const UnicodeString& prefix)
+{
+  if (prefix.length() <= 1) {
+    return {};
+  }
+  return directoryPrefix(UnicodeString(prefix, 0, prefix.length() - 1));
+}
+
+bool isAbsoluteSystemIdentifier(const UnicodeString& system_id)
+{
+  if (system_id.isEmpty()) {
+    return false;
+  }
+  if (isFileUriReference(system_id) || system_id.indexOf(UnicodeString(u"://")) != -1) {
+    return true;
+  }
+  return colorer::Environment::to_filepath(&system_id).is_absolute();
+}
+#endif
+
+// xmlCtxtReadFile and env: expansion supply filesystem paths. Percent sequences
+// in those names stay as literal filename characters.
+UnicodeString filesystemXmlPath(const UnicodeString& url)
+{
+  if (isFileUriReference(url)) {
+    return decodeXmlUriReference(url);
+  }
+  return url;
+}
+
+// SYSTEM identifiers are URI references. xmlBuildURI can produce the same
+// callback URL for a relative identifier and an absolute identifier, so
+// decoding uses the original SYSTEM identifier. A matching document-directory
+// prefix cannot distinguish those cases.
+// libxml2 2.13+ unescapes that SYSTEM reference while resolving a filesystem
+// base, so the callback path is already a filesystem name.
+UnicodeString decodeEntityXmlUrl(const UnicodeString& url, const UnicodeString& document_path,
+                                 const UnicodeString& system_id)
+{
+  if (isFileUriReference(url)) {
+    return decodeXmlUriReference(url);
+  }
+
+#if LIBXML_VERSION >= 21300
+  (void) document_path;
+  (void) system_id;
+  return url;
+#else
+  if (isAbsoluteSystemIdentifier(system_id)) {
+    return unescapeXmlUri(url);
+  }
+
+  const auto as_path = colorer::Environment::to_filepath(&url);
+  if (!as_path.is_absolute()) {
+    return unescapeXmlUri(url);
+  }
+
+  UnicodeString prefix = directoryPrefix(document_path);
+  while (!prefix.isEmpty() && !url.startsWith(prefix)) {
+    prefix = parentDirectoryPrefix(prefix);
+  }
+  if (prefix.isEmpty()) {
+    return unescapeXmlUri(url);
+  }
+
+  UnicodeString decoded(url, 0, prefix.length());
+  decoded.append(unescapeXmlUri(UnicodeString(url, prefix.length())));
   return decoded;
+#endif
 }
 
 bool isRemoteHttpUrl(const UnicodeString& url)
 {
   return url.startsWith(u"http://") || url.startsWith(u"https://");
+}
+
+UnicodeString absoluteFilesystemXmlPath(const UnicodeString& path)
+{
+  if (path.startsWith(jar)) {
+    return path;
+  }
+  std::error_code ec;
+  const auto abs = fs::absolute(colorer::Environment::to_filepath(&path), ec);
+  if (ec) {
+    return path;
+  }
+  return colorer::Environment::from_filepath(abs.lexically_normal());
 }
 
 char xml_err_buf[4096];
@@ -112,12 +289,18 @@ LibXmlReader::LibXmlReader(const UnicodeString& source_file)
   }
 
   XmlLoadContext load;
-  load.current_file = source_file;
+  // Keep a relative document path from making libxml2 entity URLs look unresolved.
+  load.current_file = absoluteFilesystemXmlPath(source_file);
   ctxt->_private = &load;
   const XmlLoadCurrent current(&load);
+  if (ctxt->sax != nullptr) {
+    ctxt->sax->getEntity = rememberGetEntity;
+    ctxt->sax->getParameterEntity = rememberGetParameterEntity;
+    ctxt->sax->resolveEntity = rememberResolveEntity;
+  }
 
   xmlDocPtr xmldoc =
-      xmlCtxtReadFile(ctxt, colorer::Environment::to_utf8_path(source_file).c_str(), nullptr, XML_PARSE_NOENT | XML_PARSE_NONET);
+      xmlCtxtReadFile(ctxt, colorer::Environment::to_utf8_path(load.current_file).c_str(), nullptr, XML_PARSE_NOENT | XML_PARSE_NONET);
   parsed = xmldoc != nullptr;
   if (xmldoc != nullptr) {
     xmlNode* current_node = xmlDocGetRootElement(xmldoc);
@@ -266,11 +449,16 @@ xmlParserInputPtr LibXmlReader::xmlMyExternalEntityLoader(const char* URL, const
   auto filename = Encodings::fromUTF8(const_cast<char*>(URL), static_cast<int32_t>(strlen(URL)));
   UnicodeString string_url(*filename.get());
 
+  // xmlCtxtReadFile passes the document filesystem path. env: expansion also
+  // yields a filesystem path. Other callback URLs are SYSTEM URI references.
+  bool filesystem_path = load->is_first_call;
+
   // read entity string like "env:$FAR_HOME/hrd/catalog-console.xml"
   static const UnicodeString env(u"env:");
   if (!load->is_first_call && string_url.startsWith(env)) {
     const auto exp = colorer::Environment::expandSpecialEnvironment(string_url);
     string_url = UnicodeString(exp, env.length());
+    filesystem_path = true;
   }
 
 #ifdef COLORER_FEATURE_ZIPINPUTSOURCE
@@ -296,7 +484,12 @@ xmlParserInputPtr LibXmlReader::xmlMyExternalEntityLoader(const char* URL, const
     return nullptr;
   }
 
-  string_url = decodeFilesystemXmlUrl(string_url);
+  if (filesystem_path) {
+    string_url = filesystemXmlPath(string_url);
+  }
+  else {
+    string_url = decodeEntityXmlUrl(string_url, load->current_file, load->current_system_id);
+  }
 
   if (!load->is_first_call) {
     const auto as_path = colorer::Environment::to_filepath(&string_url);
@@ -305,6 +498,11 @@ xmlParserInputPtr LibXmlReader::xmlMyExternalEntityLoader(const char* URL, const
       if (colorer::Environment::isRegularFile(resolved)) {
         string_url = std::move(resolved);
       }
+    }
+    // xmlNewInputFromFile tries an unescaped fallback after a failed open.
+    // Open only the resolved filesystem name.
+    if (!colorer::Environment::isRegularFile(string_url)) {
+      return nullptr;
     }
   }
 
