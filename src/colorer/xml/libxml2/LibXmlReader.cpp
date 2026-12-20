@@ -79,11 +79,30 @@ void rememberSystemId(void* ctx, const xmlChar* system_id)
   load->current_system_id = xmlCharsToUnicode(system_id);
 }
 
+xmlEntityPtr declaredEntity(xmlParserCtxtPtr ctxt, const xmlChar* name)
+{
+  if (ctxt == nullptr || name == nullptr) {
+    return nullptr;
+  }
+  if (ctxt->inSubset == 0) {
+    xmlEntityPtr predefined = xmlGetPredefinedEntity(name);
+    if (predefined != nullptr) {
+      return predefined;
+    }
+  }
+  if (ctxt->myDoc == nullptr) {
+    return nullptr;
+  }
+  return xmlGetDocEntity(ctxt->myDoc, name);
+}
+
 xmlEntityPtr rememberGetEntity(void* ctx, const xmlChar* name)
 {
-  xmlEntityPtr entity = xmlSAX2GetEntity(ctx, name);
-  rememberSystemId(ctx, entity != nullptr ? entity->SystemID : nullptr);
-  return entity;
+  // libxml2 before 2.9.11 loads external entities from xmlSAX2GetEntity when
+  // XML_PARSE_NOENT is set, so the SYSTEM identifier must be recorded first.
+  xmlEntityPtr declared = declaredEntity(static_cast<xmlParserCtxtPtr>(ctx), name);
+  rememberSystemId(ctx, declared != nullptr ? declared->SystemID : nullptr);
+  return xmlSAX2GetEntity(ctx, name);
 }
 
 xmlEntityPtr rememberGetParameterEntity(void* ctx, const xmlChar* name)
