@@ -136,6 +136,9 @@ void HrcLibrary::Impl::loadFileType(FileType* filetype)
   thisType->pimpl->input_source_loading = false;
   if (thisType->pimpl->load_broken) {
     typeContentLoaded = true;
+    // A nested load can finish a type, queue region parents, then throw.
+    // Those mutations stay in the library, so updateLinks must run again.
+    structureChanged = true;
   }
 }
 
@@ -1232,9 +1235,10 @@ void HrcLibrary::Impl::buildSearchNodes(SchemeImpl* scheme,
 
 void HrcLibrary::Impl::updateLinks()
 {
-  // Nested loads queue region parents and set structureChanged. Resolve those
-  // parents and scheme links until a pass loads nothing more. Search nodes are
-  // built only after that, so a type loaded by a parent link still gets them.
+  // Nested loads queue region parents and set structureChanged, including a
+  // load that keeps a completed type and then throws. Resolve those parents
+  // and scheme links until a pass loads nothing more. Search nodes are built
+  // only after that, so a type loaded by a parent link still gets them.
   while (structureChanged) {
     structureChanged = false;
     linkForwardRegionParents();

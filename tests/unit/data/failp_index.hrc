@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc>
+  <prototype name="failpkgload" group="test" description="loads private package failpkg">
+    <location link="failp_pkg.hrc"/>
+  </prototype>
+  <prototype name="faila" group="test" description="scheme link loads failb">
+    <location link="failp_a.hrc"/>
+  </prototype>
+  <prototype name="failb" group="test" description="completes a type then hits a duplicate package">
+    <location link="failp_b.hrc"/>
+  </prototype>
+</hrc>

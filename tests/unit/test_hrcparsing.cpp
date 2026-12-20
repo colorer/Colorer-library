@@ -315,6 +315,37 @@ TEST_CASE("Rejected duplicate private package still links a later type load", "[
   REQUIRE(saw_word);
 }
 
+TEST_CASE("Partially failed nested load still links a retained forward parent", "[hrc]")
+{
+  XmlInputSource index = hrcInput("failp_index.hrc");
+  HrcLibrary lib;
+  lib.loadProtoTypes(&index);
+
+  auto* type_pkg = lib.getFileType(UnicodeString("failpkgload"));
+  REQUIRE(type_pkg != nullptr);
+  lib.loadFileType(type_pkg);
+  REQUIRE(type_pkg->getBaseScheme() != nullptr);
+  REQUIRE(lib.getFileType(UnicodeString("failpkg")) != nullptr);
+
+  auto* type_a = lib.getFileType(UnicodeString("faila"));
+  REQUIRE(type_a != nullptr);
+  lib.loadFileType(type_a);
+  REQUIRE(type_a->getBaseScheme() != nullptr);
+
+  auto* type_b = lib.getFileType(UnicodeString("failb"));
+  REQUIRE(type_b != nullptr);
+  REQUIRE(type_b->getBaseScheme() != nullptr);
+
+  UnicodeString child_name("failb:Child");
+  UnicodeString root_name("failb:Root");
+  const Region* child = lib.getRegion(&child_name);
+  const Region* root = lib.getRegion(&root_name);
+  REQUIRE(child != nullptr);
+  REQUIRE(root != nullptr);
+  REQUIRE(child->getParent() == root);
+  REQUIRE(child->getSpellcheckDecision() == Region::Spellcheck::Yes);
+}
+
 TEST_CASE("Load HRC expands a SYSTEM entity into the type tree", "[hrc]")
 {
   XmlInputSource file = hrcInput("type_entity_incl.hrc");
